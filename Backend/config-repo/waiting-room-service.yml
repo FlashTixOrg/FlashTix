@@ -1,0 +1,14 @@
+server:
+  port: 8087 # <-- Nouveau port
+spring:
+  application:
+    name: waiting-room-service
+eureka:
+  client:
+    service-url:
+      defaultZone: http://localhost:8761/eureka/
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

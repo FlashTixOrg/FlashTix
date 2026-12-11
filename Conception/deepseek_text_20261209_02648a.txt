@@ -1,0 +1,33 @@
+services/booking-service/
+├── pom.xml
+├── Dockerfile
+├── src/main/java/ma/flashtix/booking/
+│   ├── BookingServiceApplication.java
+│   ├── config/
+│   │   ├── SecurityConfig.java          ← ressource server JWT Keycloak
+│   │   ├── FeignConfig.java             ← propagation du token
+│   │   └── KafkaConfig.java             ← producer/consumer + idempotence
+│   ├── domain/
+│   │   ├── entity/Booking.java
+│   │   ├── entity/BookingStatus.java    ← PENDING, PAID, EXPIRED, CANCELLED
+│   │   └── repository/BookingRepository.java
+│   ├── web/
+│   │   ├── BookingController.java
+│   │   ├── dto/…
+│   │   └── mapper/…
+│   ├── service/
+│   │   ├── BookingService.java          ← orchestration (Saga)
+│   │   └── BookingSagaOrchestrator.java
+│   ├── client/                          ← Feign clients
+│   │   ├── WaitingRoomClient.java
+│   │   ├── CatalogClient.java
+│   │   ├── InventoryClient.java
+│   │   └── PaymentClient.java
+│   └── messaging/
+│       ├── PaymentEventConsumer.java
+│       └── HoldExpiredConsumer.java
+└── src/main/resources/
+    ├── application.yml                  ← bootstrap (config server)
+    ├── db/migration/                    ← Flyway
+    │   └── V1__init_booking.sql
+    └── logback-spring.xml

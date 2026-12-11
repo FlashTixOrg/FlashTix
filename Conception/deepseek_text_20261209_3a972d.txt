@@ -1,0 +1,63 @@
+flashtix/
+├── README.md
+├── docker-compose.yml
+├── docker-compose.dev.yml
+├── .env.example
+├── .gitignore
+│
+├── backend/                          ← mono-repo Maven (parent POM)
+│   ├── pom.xml                       ← parent (packaging=pom, modules)
+│   ├── .mvn/
+│   ├── mvnw / mvnw.cmd
+│   │
+│   ├── config-repo/                  ← dépôt Git local pour Config Server
+│   │   ├── application.yml
+│   │   ├── catalog-service.yml
+│   │   ├── booking-service.yml
+│   │   ├── waiting-room-service.yml
+│   │   ├── inventory-service.yml
+│   │   ├── payment-service.yml
+│   │   ├── notification-service.yml
+│   │   ├── api-gateway.yml
+│   │   └── eureka-server.yml
+│   │
+│   ├── eureka-server/                (port 8761)
+│   ├── config-server/                (port 8888)
+│   ├── api-gateway/                  (port 8080)
+│   │
+│   └── services/
+│       ├── catalog-service/          (port 8081)
+│       ├── waiting-room-service/     (port 8082)
+│       ├── inventory-service/        (port 8083)
+│       ├── booking-service/          (port 8084)
+│       ├── payment-service/          (port 8085)
+│       └── notification-service/     (port 8086)
+│
+├── frontend/                         ← Angular 17+ standalone
+│   ├── angular.json
+│   ├── package.json
+│   ├── tsconfig.json
+│   ├── Dockerfile
+│   └── src/
+│       ├── main.ts
+│       ├── app/
+│       │   ├── core/         (auth, guards, interceptors, services API)
+│       │   ├── shared/       (composants réutilisables, pipes)
+│       │   ├── features/
+│       │   │   ├── client/       (lazy — /)
+│       │   │   ├── organizer/    (lazy — /organizer)
+│       │   │   └── admin/        (lazy — /admin)
+│       │   ├── app.routes.ts
+│       │   └── app.config.ts
+│       └── environments/
+│           ├── environment.ts
+│           └── environment.prod.ts
+│
+└── infra/
+    ├── keycloak/
+    │   └── realm-flashtix.json       ← realm exporté (3 rôles, clients)
+    ├── postgres/
+    │   └── init-multiple-dbs.sh      ← crée les 6 bases au démarrage
+    ├── kafka/
+    │   └── topics-init.sh            ← crée les topics
+    └── observability/                ← (bonus) prometheus, grafana

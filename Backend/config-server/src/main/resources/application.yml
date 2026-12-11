@@ -1,0 +1,15 @@
+server:
+  port: 8888
+spring:
+  application:
+    name: config-server
+  profiles:
+    active: native
+  cloud:
+    config:
+      server:
+        native:
+          # Chemin vers ton dossier de configs
+          search-locations:
+            - file:${CONFIG_REPO:../config-repo}
+            - file:./Backend/config-repo
