@@ -1,3 +1,25 @@
+services:
+  # --- BASES DE DONNÉES ---
+  postgres-catalog:
+    image: postgres:15
+    container_name: postgres-catalog
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: catalog_db
+    ports:
+      - "5432:5432"
+
+  postgres-booking:
+    image: postgres:15
+    container_name: postgres-booking
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: booking_db
+    ports:
+      - "5433:5432"
+
   postgres-inventory:
     image: postgres:15
     container_name: postgres-inventory
@@ -18,6 +40,14 @@
     ports:
       - "5435:5432"
 
+  # --- REDIS ---
+  redis:
+    image: redis:7
+    container_name: flashtix-redis
+    ports:
+      - "6379:6379"
+
+  # --- KAFKA & ZOOKEEPER ---
   zookeeper:
     image: confluentinc/cp-zookeeper:7.4.0
     container_name: zookeeper
@@ -37,3 +67,14 @@
       KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
       KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+
+  # --- KEYCLOAK ---
+  keycloak:
+    image: quay.io/keycloak/keycloak:23.0
+    container_name: flashtix-keycloak
+    environment:
+      KEYCLOAK_ADMIN: admin
+      KEYCLOAK_ADMIN_PASSWORD: admin
+    command: start-dev
+    ports:
+      - "8180:8080"

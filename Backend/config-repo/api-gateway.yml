@@ -1,8 +1,18 @@
 server:
   port: 8080
+
 spring:
   application:
     name: api-gateway
+  
+  # --- Configuration de la Sécurité (Keycloak) ---
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: http://localhost:8180/realms/flashtix
+          
+  # --- Configuration des Routes (Gateway) ---
   cloud:
     gateway:
       routes:
@@ -18,6 +28,7 @@ spring:
           uri: lb://waiting-room-service
           predicates:
             - Path=/api/queue/**
+
 eureka:
   client:
     service-url:

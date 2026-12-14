@@ -1,33 +1,202 @@
-# FlaxTick
+# 🎟️ FlashTix - Plateforme de Billetterie Microservices
 
-Backend Java Spring Boot organisé en services Maven, avec Spring Cloud Config,
-Eureka et une API Gateway.
+Bienvenue sur le dépôt officiel du projet **FlashTix**. 
+Ce document est le guide de référence pour l'équipe. Il explique l'architecture, les technologies utilisées, comment lancer le projet sur votre machine, et comment interagir avec les différents services.
 
-## Organisation
+---
 
-- `Backend/`: projet Maven parent et modules applicatifs.
-- `Backend/config-repo/`: configuration centralisée des services.
-- `Backend/config-server/`: serveur de configuration, port `8888`.
-- `Backend/eureka-server/`: registre de services, port `8761`.
-- `Backend/api-gateway/`: passerelle HTTP, port `8080`.
-- `Backend/services/catalog-service/`: catalogue, port `8081`.
-- `Backend/services/booking-service/`: réservation, port `8082`.
+## 🏗️ 1. Architecture du Projet
 
-Les noms de répertoires sont sensibles à la casse sur certains systèmes. Le
-dossier du projet s'appelle actuellement `Backend/`.
+Le projet est basé sur une architecture **Microservices** avec **Spring Cloud**. Chaque service possède sa propre base de données (Database per Service) pour garantir l'indépendance et la scalabilité.
 
-## Construire
-
-Depuis la racine du dépôt, avec Java 17 et Maven installés :
-
-```sh
-mvn -f Backend/pom.xml test
+```text
+FlashTix/
+├── backend/
+│   ├── config-repo/          <-- Fichiers de configuration centralisés (YAML)
+│   ├── config-server/        <-- Serveur de configuration (Port 8888)
+│   ├── eureka-server/        <-- Annuaire des services (Port 8761)
+│   ├── api-gateway/          <-- Point d'entrée unique (Port 8080)
+│   └── services/
+│       ├── catalog-service/       <-- Gestion des événements (Port 8081)
+│       ├── booking-service/       <-- Gestion des réservations (Port 8082)
+│       ├── inventory-service/     <-- Gestion des places (Port 8083)
+│       ├── payment-service/       <-- Gestion des paiements (Port 8085)
+│       ├── notification-service/  <-- Envoi d'emails (Port 8086)
+│       └── waiting-room-service/  <-- File d'attente (Port 8087)
+├── frontend/                 <-- Application Angular (À venir)
+├── docker-compose.yml        <-- Infrastructure (Bases de données, Kafka, Keycloak)
+├── start.sh                  <-- Script pour lancer tous les microservices
+└── README.md                 <-- Ce fichier
 ```
 
-## État de la structure
+---
 
-Le squelette des cinq modules Maven est présent. Les contrôleurs métier, le
-client de catalogue pour les réservations, `docker-compose.yml` et les fichiers
-d'initialisation PostgreSQL/Kafka/Keycloak restent à implémenter. Le dossier
-d'infrastructure actuellement présent est vide et son nom est mal orthographié
-(`infrastrucrture/`); aucun fichier de déploiement n'est fourni à ce stade.
+## 🛠️ 2. Les Technologies Utilisées
+
+| Technologie | Rôle | Statut |
+| :--- | :--- | :--- |
+| **Java 17** | Langage de programmation | ✅ Installé |
+| **Spring Boot 3.3.6** | Framework backend | ✅ Configuré |
+| **Spring Cloud** | Outils microservices (Eureka, Gateway, Config) | ✅ Configuré |
+| **PostgreSQL** | Bases de données relationnelles (1 par service) | ✅ Docker |
+| **Redis** | Cache et gestion des verrous (Inventory) | ✅ Docker |
+| **Apache Kafka** | Communication asynchrone (Événements) | ✅ Docker |
+| **Keycloak** | Sécurité (OAuth2, JWT, Rôles) | ✅ Docker |
+| **Angular** | Frontend (3 espaces : Client, Organisateur, Admin) | ⏳ À venir |
+
+---
+
+## 🐳 3. L'Infrastructure (Docker)
+
+Toutes les technologies d'infrastructure tournent dans des conteneurs Docker. **Vous n'avez rien à installer manuellement** (sauf Docker Desktop).
+
+### Les conteneurs disponibles :
+1.  **postgres-catalog** (Port 5432) : Base de données pour les événements.
+2.  **postgres-booking** (Port 5433) : Base de données pour les réservations.
+3.  **postgres-inventory** (Port 5434) : Base de données pour les places.
+4.  **postgres-payment** (Port 5435) : Base de données pour les paiements.
+5.  **redis** (Port 6379) : Cache ultra-rapide pour les verrous (Inventory).
+6.  **zookeeper** (Port 2181) : Gestionnaire de cluster pour Kafka.
+7.  **kafka** (Port 9092) : Bus de messages asynchrone.
+8.  **keycloak** (Port 8180) : Serveur d'authentification et de sécurité.
+
+### 🚀 Comment lancer l'infrastructure ?
+À la racine du projet (`FlashTix/`), ouvrez un terminal et tapez :
+```bash
+docker-compose up -d
+```
+*Pour vérifier que tout tourne, tapez `docker ps`. Vous devez voir 8 conteneurs.*
+
+---
+
+## 💻 4. Comment lancer les Microservices
+
+**Prérequis** : Avoir Java 17 configuré (`java -version`).
+
+### Option A : Lancer tout d'un coup (Script)
+Nous avons un script qui ouvre un terminal pour chaque service. À la racine du projet :
+```bash
+chmod +x start.sh
+./start.sh
+```
+
+### Option B : Lancer manuellement (Recommandé pour le debug)
+Ouvrez un terminal dans le dossier `backend/` et lancez les services **dans cet ordre exact** :
+
+1.  **Config Server** (obligatoire en premier)
+    ```bash
+    mvn -pl config-server spring-boot:run
+    ```
+2.  **Eureka Server**
+    ```bash
+    mvn -pl eureka-server spring-boot:run
+    ```
+3.  **API Gateway**
+    ```bash
+    mvn -pl api-gateway spring-boot:run
+    ```
+4.  **Les services métier** (dans n'importe quel ordre)
+    ```bash
+    mvn -pl services/catalog-service spring-boot:run
+    mvn -pl services/booking-service spring-boot:run
+    mvn -pl services/inventory-service spring-boot:run
+    mvn -pl services/payment-service spring-boot:run
+    mvn -pl services/notification-service spring-boot:run
+    mvn -pl services/waiting-room-service spring-boot:run
+    ```
+
+### 🌐 Vérification
+*   **Eureka (Annuaire)** : Ouvrez [http://localhost:8761](http://localhost:8761). Vous devez voir les 8 services enregistrés.
+
+---
+
+## 🔒 5. La Sécurité avec Keycloak
+
+Keycloak gère l'authentification. Les routes `/api/events/**` sont publiques, mais les routes `/api/bookings/**` nécessitent un token JWT.
+
+### Accéder à l'interface Keycloak
+*   **URL** : [http://localhost:8180](http://localhost:8180)
+*   **Admin** : `admin` / `admin`
+*   **Realm** : `flashtix`
+
+### Les Utilisateurs de test (créés dans le Realm `flashtix`)
+| Utilisateur | Mot de passe | Rôle |
+| :--- | :--- | :--- |
+| `client1` | `client1` | CLIENT |
+| `organizer1` | `organizer1` | ORGANIZER |
+| `admin1` | `admin1` | ADMIN |
+
+### Comment obtenir un token pour tester les APIs ?
+Utilisez `curl` pour obtenir un token :
+```bash
+curl -X POST http://localhost:8180/realms/flashtix/protocol/openid-connect/token \
+  -H "Content-Type: application/x-www-form-urlencoded" \
+  -d "client_id=flashtix-frontend" \
+  -d "username=client1" \
+  -d "password=client1" \
+  -d "grant_type=password"
+```
+Copiez l'`access_token` et utilisez-le dans vos requêtes :
+```bash
+curl -H "Authorization: Bearer <VOTRE_TOKEN>" http://localhost:8080/api/bookings/test
+```
+
+---
+
+## 🗄️ 6. Les Bases de Données (PostgreSQL)
+
+Chaque service a sa propre base de données. Pour voir les données, vous pouvez utiliser **pgAdmin** ou **DBeaver**.
+
+**Paramètres de connexion (depuis votre machine locale) :**
+| Base de données | Hôte | Port | Database | User | Password |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Catalog** | `localhost` | `5432` | `catalog_db` | `user` | `password` |
+| **Booking** | `localhost` | `5433` | `booking_db` | `user` | `password` |
+| **Inventory** | `localhost` | `5434` | `inventory_db` | `user` | `password` |
+| **Payment** | `localhost` | `5435` | `payment_db` | `user` | `password` |
+
+*Note : Grâce à `ddl-auto: update` dans Spring Boot, les tables sont créées automatiquement au démarrage des services.*
+
+---
+
+## ⚡ 7. Redis (Inventory Service)
+
+Redis est utilisé dans `inventory-service` pour deux choses :
+1.  **Le cache** : Accélérer la lecture des stocks.
+2.  **Les verrous (Locks)** : Empêcher deux personnes d'acheter la même place en même temps (verrou de 5 minutes).
+
+Redis n'a pas d'interface graphique par défaut, mais vous pouvez tester son fonctionnement via les APIs de l'Inventory :
+*   `POST /api/inventory/redis/test` (Écrire)
+*   `GET /api/inventory/redis/test` (Lire)
+
+---
+
+## 📨 8. Kafka (Communication Asynchrone)
+
+Kafka est utilisé pour les événements (ex: `payment.succeeded`). Il est configuré mais **pas encore câblé dans le code**. 
+Nous l'utiliserons pour :
+1.  **Payment** -> Envoie un événement de succès.
+2.  **Inventory** -> Écoute et met à jour les places.
+3.  **Notification** -> Écoute et envoie un email.
+
+---
+
+## 🚦 9. État d'avancement du projet
+
+- [x] Infrastructure Docker (Postgres, Redis, Kafka, Keycloak)
+- [x] Squelette des 6 microservices + Eureka + Gateway + Config
+- [x] Connexion aux bases de données PostgreSQL
+- [x] Sécurité de base avec Keycloak (JWT validé par la Gateway)
+- [ ] Câblage de Kafka (Producteurs / Consommateurs)
+- [ ] Développement du Frontend Angular
+- [ ] Logique métier (Saga de réservation, Verrou Redis)
+
+---
+
+## 🤝 10. Règles pour l'équipe
+
+1.  **Ne jamais pousser de fichiers `target/` ou `.idea/`** sur Git.
+2.  **Toujours tester `mvn clean install`** à la racine de `backend/` avant de pousser.
+3.  **Chacun lance son propre `docker-compose up -d`** sur sa machine. Les données sont locales.
+4.  **Les configurations sensibles** (mots de passe, secrets) doivent être dans `config-repo/` pour l'instant, mais seront déplacées vers des variables d'environnement en production.
+```
