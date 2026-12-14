@@ -48,5 +48,10 @@
             <scope>runtime</scope>
         </dependency>
         
+        <!-- Kafka (version gérée par Spring Boot) -->
+        <dependency>
+            <groupId>org.springframework.kafka</groupId>
+            <artifactId>spring-kafka</artifactId>
+        </dependency>
     </dependencies>
 </project>

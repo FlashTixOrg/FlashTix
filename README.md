@@ -56,16 +56,19 @@ Toutes les technologies d'infrastructure tournent dans des conteneurs Docker. **
 3.  **postgres-inventory** (Port 5434) : Base de données pour les places.
 4.  **postgres-payment** (Port 5435) : Base de données pour les paiements.
 5.  **redis** (Port 6379) : Cache ultra-rapide pour les verrous (Inventory).
-6.  **zookeeper** (Port 2181) : Gestionnaire de cluster pour Kafka.
-7.  **kafka** (Port 9092) : Bus de messages asynchrone.
-8.  **keycloak** (Port 8180) : Serveur d'authentification et de sécurité.
+6.  **kafka** (Port 9092) : Bus de messages asynchrone (mode KRaft, sans ZooKeeper).
+7.  **keycloak** (Port 8180) : Serveur d'authentification et de sécurité.
+
+S'y ajoutent deux conteneurs qui ne restent pas allumés :
+*   **kafka-init** : crée les topics Kafka au démarrage puis s'arrête (statut `Exited (0)`, c'est normal).
+*   **redpanda-console** (Port 9000) : interface web Kafka, lancée uniquement avec le profil `tools` (voir section 8).
 
 ### 🚀 Comment lancer l'infrastructure ?
 À la racine du projet (`FlashTix/`), ouvrez un terminal et tapez :
 ```bash
 docker-compose up -d
 ```
-*Pour vérifier que tout tourne, tapez `docker ps`. Vous devez voir 8 conteneurs.*
+*Pour vérifier que tout tourne, tapez `docker ps`. Vous devez voir 7 conteneurs.*
 
 ---
 
@@ -173,11 +176,32 @@ Redis n'a pas d'interface graphique par défaut, mais vous pouvez tester son fon
 
 ## 📨 8. Kafka (Communication Asynchrone)
 
-Kafka est utilisé pour les événements (ex: `payment.succeeded`). Il est configuré mais **pas encore câblé dans le code**. 
-Nous l'utiliserons pour :
-1.  **Payment** -> Envoie un événement de succès.
-2.  **Inventory** -> Écoute et met à jour les places.
-3.  **Notification** -> Écoute et envoie un email.
+Kafka tourne en mode **KRaft** (un seul nœud, sans ZooKeeper), avec un heap limité à 256 Mo.
+Il est configuré mais **pas encore câblé dans le code** (aucun producteur ni consommateur pour l'instant).
+
+*   **Depuis les services lancés avec `mvn`** : `localhost:9092` (déjà configuré dans `config-repo/application.yml`).
+*   **Depuis un autre conteneur** : `kafka:29092`.
+
+### Les topics
+Le conteneur `kafka-init` crée ces 3 topics (3 partitions, réplication 1). La création automatique de topics est désactivée.
+
+| Topic | Rôle |
+| :--- | :--- |
+| `payment.succeeded` | Paiement réussi : Inventory passe les places en VENDUE, Booking confirme la commande |
+| `payment.failed` | Paiement échoué : Inventory libère les places, Booking annule la commande |
+| `hold.expired` | Verrou de 5 minutes expiré : la commande passe à EXPIRÉE |
+
+Pour vérifier les topics en ligne de commande :
+```bash
+docker exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --list
+```
+
+### Ouvrir la console Kafka (Redpanda Console)
+La console n'est pas lancée par défaut, pour économiser la mémoire. Pour la démarrer :
+```bash
+docker compose --profile tools up -d redpanda-console
+```
+Puis ouvrez [http://localhost:9000](http://localhost:9000). Pour l'arrêter : `docker compose stop redpanda-console`.
 
 ---
 
