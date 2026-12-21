@@ -1,0 +1,172 @@
+package ma.flashtix.notification.service;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.function.Consumer;
+import ma.flashtix.notification.config.NotificationProperties;
+import ma.flashtix.notification.messaging.event.EventReminderEvent;
+import ma.flashtix.notification.messaging.event.HoldExpiredEvent;
+import ma.flashtix.notification.messaging.event.PaymentFailedEvent;
+import ma.flashtix.notification.messaging.event.PaymentSucceededEvent;
+import ma.flashtix.notification.messaging.event.TicketInfo;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.thymeleaf.TemplateEngine;
+import org.thymeleaf.context.Context;
+
+/** Construit et envoie les emails : confirmation + billets, échec, expiration, rappel. */
+@Service
+public class NotificationService {
+
+    private static final Logger log = LoggerFactory.getLogger(NotificationService.class);
+    private static final DateTimeFormatter DATE_FORMAT =
+            DateTimeFormatter.ofPattern("EEEE d MMMM yyyy 'à' HH'h'mm", Locale.FRENCH);
+
+    /** Billet prêt pour le gabarit : le QR code est référencé par {@code cid:qrContentId}. */
+    public record TicketView(String ticketId, String seat, String category, BigDecimal price, String qrContentId) {
+    }
+
+    private final EmailSender emailSender;
+    private final TemplateEngine templates;
+    private final TicketSigner signer;
+    private final QrCodeGenerator qrCodes;
+    private final ProcessedEvents processed;
+    private final NotificationProperties props;
+
+    public NotificationService(EmailSender emailSender, TemplateEngine templates, TicketSigner signer,
+                               QrCodeGenerator qrCodes, ProcessedEvents processed, NotificationProperties props) {
+        this.emailSender = emailSender;
+        this.templates = templates;
+        this.signer = signer;
+        this.qrCodes = qrCodes;
+        this.processed = processed;
+        this.props = props;
+    }
+
+    public void sendConfirmation(PaymentSucceededEvent e) {
+        once(NotificationType.CONFIRMATION, e.bookingId(), e.clientEmail(), bookingId -> {
+            List<TicketInfo> tickets = ticketsOf(e);
+            List<TicketView> views = new ArrayList<>();
+            List<EmailSender.InlineImage> images = new ArrayList<>();
+            for (int i = 0; i < tickets.size(); i++) {
+                TicketInfo t = tickets.get(i);
+                String cid = "qr-" + i;
+                images.add(new EmailSender.InlineImage(cid, qrCodes.png(signer.sign(t.ticketId(), bookingId, e.eventId()))));
+                views.add(new TicketView(t.ticketId(), t.seat(), t.category(), t.price(), cid));
+            }
+            String html = render("email/confirmation", Map.of(
+                    "name", displayName(e.clientName()),
+                    "bookingId", bookingId,
+                    "eventTitle", orDefault(e.eventTitle(), "votre événement"),
+                    "eventDate", formatDate(e.eventDate()),
+                    "venue", orDefault(e.venue(), ""),
+                    "amount", e.amount() == null ? "" : e.amount(),
+                    "currency", orDefault(e.currency(), "MAD"),
+                    "tickets", views,
+                    "ticketsUrl", props.frontendUrl() + "/tickets"));
+            emailSender.send(e.clientEmail(),
+                    "Vos billets FlashTix – " + orDefault(e.eventTitle(), "commande n° " + bookingId), html, images);
+        });
+    }
+
+    public void sendPaymentFailed(PaymentFailedEvent e) {
+        once(NotificationType.PAYMENT_FAILED, e.bookingId(), e.clientEmail(), bookingId -> {
+            String html = render("email/payment-failed", Map.of(
+                    "name", displayName(e.clientName()),
+                    "bookingId", bookingId,
+                    "eventTitle", orDefault(e.eventTitle(), "votre événement"),
+                    "reason", orDefault(e.reason(), ""),
+                    "eventUrl", eventUrl(e.eventId())));
+            emailSender.send(e.clientEmail(), "Échec du paiement – commande n° " + bookingId, html, List.of());
+        });
+    }
+
+    public void sendExpiration(HoldExpiredEvent e) {
+        once(NotificationType.EXPIRATION, e.bookingId(), e.clientEmail(), bookingId -> {
+            String html = render("email/expired", Map.of(
+                    "name", displayName(e.clientName()),
+                    "bookingId", bookingId,
+                    "eventTitle", orDefault(e.eventTitle(), "votre événement"),
+                    "seats", e.seats() == null ? List.of() : e.seats(),
+                    "eventUrl", eventUrl(e.eventId())));
+            emailSender.send(e.clientEmail(), "Réservation expirée – commande n° " + bookingId, html, List.of());
+        });
+    }
+
+    public void sendReminder(EventReminderEvent e) {
+        once(NotificationType.REMINDER, e.bookingId(), e.clientEmail(), bookingId -> {
+            String html = render("email/reminder", Map.of(
+                    "name", displayName(e.clientName()),
+                    "eventTitle", orDefault(e.eventTitle(), "votre événement"),
+                    "eventDate", formatDate(e.eventDate()),
+                    "venue", orDefault(e.venue(), ""),
+                    "ticketsUrl", props.frontendUrl() + "/tickets"));
+            emailSender.send(e.clientEmail(), "Rappel : " + orDefault(e.eventTitle(), "votre événement") + " approche",
+                    html, List.of());
+        });
+    }
+
+    /**
+     * Envoie au plus une fois par (type, commande). Un message incomplet est ignoré
+     * (le réessayer ne le rendrait pas valide). Une erreur d'envoi remonte : Kafka réessaie,
+     * et la commande n'est marquée traitée qu'après un envoi réussi.
+     */
+    private void once(NotificationType type, Long bookingId, String email, Consumer<Long> send) {
+        if (bookingId == null || email == null || email.isBlank()) {
+            log.warn("Message {} ignoré : bookingId ou clientEmail manquant (bookingId={})", type, bookingId);
+            return;
+        }
+        if (processed.alreadyProcessed(type, bookingId)) {
+            log.info("Message {} déjà traité pour la commande {} : ignoré", type, bookingId);
+            return;
+        }
+        send.accept(bookingId);
+        processed.markProcessed(type, bookingId);
+    }
+
+    private static List<TicketInfo> ticketsOf(PaymentSucceededEvent e) {
+        if (e.tickets() != null && !e.tickets().isEmpty()) {
+            List<TicketInfo> out = new ArrayList<>();
+            for (int i = 0; i < e.tickets().size(); i++) {
+                TicketInfo t = e.tickets().get(i);
+                String id = t.ticketId() == null || t.ticketId().isBlank() ? e.bookingId() + "-" + (i + 1) : t.ticketId();
+                out.add(new TicketInfo(id, t.seat(), t.category(), t.price()));
+            }
+            return out;
+        }
+        int quantity = e.quantity() == null || e.quantity() < 1 ? 1 : e.quantity();
+        List<TicketInfo> out = new ArrayList<>();
+        for (int i = 1; i <= quantity; i++) {
+            out.add(new TicketInfo(e.bookingId() + "-" + i, null, null, null));
+        }
+        return out;
+    }
+
+    private String render(String template, Map<String, Object> variables) {
+        Context context = new Context(Locale.FRENCH);
+        context.setVariables(variables);
+        return templates.process(template, context);
+    }
+
+    private String eventUrl(Long eventId) {
+        return eventId == null ? props.frontendUrl() : props.frontendUrl() + "/events/" + eventId;
+    }
+
+    private static String formatDate(LocalDateTime date) {
+        return date == null ? "" : DATE_FORMAT.format(date);
+    }
+
+    private static String displayName(String name) {
+        return name == null || name.isBlank() ? "Bonjour" : "Bonjour " + name;
+    }
+
+    private static String orDefault(String value, String fallback) {
+        return value == null || value.isBlank() ? fallback : value;
+    }
+}

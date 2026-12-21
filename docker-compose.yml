@@ -93,7 +93,7 @@ services:
     command:
       - |
         set -e
-        for topic in payment.succeeded payment.failed hold.expired; do
+        for topic in payment.succeeded payment.failed hold.expired event.reminder; do
           /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists \
             --topic "$$topic" --partitions 3 --replication-factor 1
         done
@@ -112,6 +112,16 @@ services:
       KAFKA_BROKERS: kafka:29092
     ports:
       - "9000:8080"
+
+  # --- EMAILS (développement) ---
+  # Serveur SMTP qui capture tous les emails (rien n'est réellement envoyé).
+  # Interface web : http://localhost:8025
+  mailpit:
+    image: axllent/mailpit:v1.21
+    container_name: flashtix-mailpit
+    ports:
+      - "1025:1025"   # SMTP (notification-service)
+      - "8025:8025"   # interface web
 
   # --- KEYCLOAK ---
   keycloak:

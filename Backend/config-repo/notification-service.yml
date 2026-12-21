@@ -3,6 +3,22 @@ server:
 spring:
   application:
     name: notification-service
+  # SMTP de développement : Mailpit (docker compose), interface web http://localhost:8025
+  mail:
+    host: localhost
+    port: 1025
+    properties:
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 5000
+      mail.smtp.writetimeout: 5000
+
+notification:
+  mail-enabled: true
+  from: "FlashTix <no-reply@flashtix.ma>"
+  # Clé de signature des QR codes : à remplacer par une variable d'environnement en production
+  ticket-secret: "dev-only-flashtix-ticket-secret"
+  frontend-url: http://localhost:4200
+
 eureka:
   client:
     service-url:

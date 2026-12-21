@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="UTF-8"><title>Échec du paiement</title></head>
+<body style="margin:0;padding:24px;background:#f4f4f7;font-family:Arial,Helvetica,sans-serif;color:#1f2937;">
+<table role="presentation" width="100%" style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:8px;">
+  <tr><td style="padding:24px 32px;background:#111827;color:#ffffff;border-radius:8px 8px 0 0;">
+    <h1 style="margin:0;font-size:22px;">FlashTix</h1>
+  </td></tr>
+  <tr><td style="padding:32px;">
+    <p th:text="${name} + ','">Bonjour Sara,</p>
+    <p>Le paiement de votre commande n° <strong th:text="${bookingId}">123</strong> pour
+      <strong th:text="${eventTitle}">Concert</strong> n'a pas abouti. Vous n'avez pas été débité.</p>
+    <p th:if="${reason != ''}" style="color:#4b5563;">Motif : <span th:text="${reason}">refusé</span></p>
+    <p>Les places ont été libérées et la commande annulée. Vous pouvez réserver à nouveau :</p>
+    <p><a th:href="${eventUrl}" href="#"
+          style="display:inline-block;padding:12px 20px;background:#2563eb;color:#ffffff;text-decoration:none;border-radius:6px;">Réserver à nouveau</a></p>
+  </td></tr>
+</table>
+</body>
+</html>
