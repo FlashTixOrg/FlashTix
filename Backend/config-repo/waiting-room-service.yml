@@ -1,8 +1,25 @@
 server:
-  port: 8087 # <-- Nouveau port
+  port: 8087
 spring:
   application:
     name: waiting-room-service
+  data:
+    redis:
+      host: localhost
+      port: 6379
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: http://localhost:8180/realms/flashtix
+
+# Salle d'attente : 50 personnes toutes les 6 s = 500 par minute
+waiting-room:
+  batch-size: 50
+  admission-interval: PT6S
+  token-ttl: PT10M
+  admission-enabled: true
+
 eureka:
   client:
     service-url:

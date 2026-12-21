@@ -205,6 +205,34 @@ Puis ouvrez [http://localhost:9000](http://localhost:9000). Pour l'arrêter : `d
 
 ---
 
+## 🚪 8 bis. Waiting-room Service (salle d'attente)
+
+File d'attente virtuelle par événement, entièrement dans **Redis** (aucune base PostgreSQL).
+Le client est identifié par le `sub` de son JWT ; il faut le rôle `CLIENT` (sauf `stats` : `ADMIN` ou `ORGANIZER`).
+
+| Méthode | Route | Rôle |
+| :--- | :--- | :--- |
+| `POST` | `/api/queue/{eventId}/join` | Rejoindre la file. Idempotent : un second appel garde la position. |
+| `GET` | `/api/queue/{eventId}/status` | Position + attente estimée, ou `ADMITTED` avec le jeton d'entrée (à appeler toutes les 3 s). |
+| `DELETE` | `/api/queue/{eventId}` | Quitter la file / rendre son jeton. |
+| `GET` | `/api/queue/tokens/{token}/validate?eventId=` | Appelé par **Booking** (Feign, jeton du client propagé) : `{ "valid": true/false, "reason": ... }`. |
+| `GET` | `/api/queue/{eventId}/stats` | Nombre de personnes en attente, débit d'admission. |
+
+**Fonctionnement** : toutes les 6 s, les 50 premiers de chaque file reçoivent un jeton valable 10 minutes (soit 500 personnes / minute).
+Ces valeurs se règlent dans `config-repo/waiting-room-service.yml` (`waiting-room.batch-size`, `admission-interval`, `token-ttl`).
+Les opérations sensibles sont des scripts Lua (`src/main/resources/scripts/`) : atomiques, et un seul lot par intervalle même avec plusieurs instances du service.
+
+| Clé Redis | Type | Contenu |
+| :--- | :--- | :--- |
+| `wr:event:{id}:queue` | ZSET | clients en attente, score = numéro d'arrivée |
+| `wr:event:{id}:admitted:{client}` | STRING (TTL) | jeton du client admis |
+| `wr:token:{jeton}` | HASH (TTL) | `clientId`, `eventId`, `expiresAt` |
+| `wr:events` | SET | événements ayant une file active |
+
+⚠️ La vérification « ventes ouvertes » (statut `VENTES_OUVERTES` dans Catalog) n'est pas encore faite : Catalog n'expose pas encore ce statut.
+
+---
+
 ## 🚦 9. État d'avancement du projet
 
 - [x] Infrastructure Docker (Postgres, Redis, Kafka, Keycloak)
