@@ -177,7 +177,7 @@ Redis n'a pas d'interface graphique par défaut, mais vous pouvez tester son fon
 ## 📨 8. Kafka (Communication Asynchrone)
 
 Kafka tourne en mode **KRaft** (un seul nœud, sans ZooKeeper), avec un heap limité à 256 Mo.
-Il est configuré mais **pas encore câblé dans le code** (aucun producteur ni consommateur pour l'instant).
+La configuration et les classes de messages sont prêtes, mais **aucun producteur ni consommateur** n'est encore écrit.
 
 *   **Depuis les services lancés avec `mvn`** : `localhost:9092` (déjà configuré dans `config-repo/application.yml`).
 *   **Depuis un autre conteneur** : `kafka:29092`.
@@ -195,6 +195,17 @@ Pour vérifier les topics en ligne de commande :
 ```bash
 docker exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --list
 ```
+
+### Les classes de messages
+Chaque service a sa propre copie des noms de topics (`config/KafkaTopics`) et des messages (`messaging/event/`) : pas de module partagé. Les champs doivent rester **identiques** dans tous les services, y compris Notification.
+
+| Topic | Classe | Publié par | Lu par |
+| :--- | :--- | :--- | :--- |
+| `payment.succeeded` | `PaymentSucceededEvent` (+ `TicketInfo`) | Payment | Booking, Inventory, Notification |
+| `payment.failed` | `PaymentFailedEvent` | Payment | Booking, Inventory, Notification |
+| `hold.expired` | `HoldExpiredEvent` | Booking | Inventory, Notification |
+
+`bookingId` et `clientEmail` sont obligatoires dans chaque message. Les producteurs et les consommateurs restent à écrire, avec la logique métier de chaque service.
 
 ### Ouvrir la console Kafka (Redpanda Console)
 La console n'est pas lancée par défaut, pour économiser la mémoire. Pour la démarrer :
