@@ -16,7 +16,17 @@ spring:
     properties:
       hibernate:
         format_sql: true
-        
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: http://localhost:8180/realms/flashtix
+
+# Bouchons de Waiting-room et Inventory (acceptent tout) : à passer à false
+# quand les vrais clients OpenFeign existeront.
+booking:
+  stubs-enabled: true
+
 eureka:
   client:
     service-url:

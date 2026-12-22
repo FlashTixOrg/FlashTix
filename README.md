@@ -141,7 +141,7 @@ curl -X POST http://localhost:8180/realms/flashtix/protocol/openid-connect/token
 ```
 Copiez l'`access_token` et utilisez-le dans vos requêtes :
 ```bash
-curl -H "Authorization: Bearer <VOTRE_TOKEN>" http://localhost:8080/api/bookings/test
+curl -H "Authorization: Bearer <VOTRE_TOKEN>" http://localhost:8080/api/bookings/me
 ```
 
 ---

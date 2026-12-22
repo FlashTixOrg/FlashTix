@@ -1,7 +1,10 @@
-# Remplace application.yml pendant les tests : pas de Config Server.
+# Remplace application.yml pendant les tests : ni Config Server, ni Eureka, base H2.
 spring:
   application:
     name: booking-service
   cloud:
     config:
       enabled: false
+eureka:
+  client:
+    enabled: false

@@ -1,0 +1,183 @@
+package ma.flashtix.booking.web;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.hasSize;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+import ma.flashtix.booking.client.CatalogClient;
+import ma.flashtix.booking.client.InventoryGateway;
+import ma.flashtix.booking.client.WaitingRoomGateway;
+import ma.flashtix.booking.config.SecurityConfig;
+import ma.flashtix.booking.domain.Booking;
+import ma.flashtix.booking.domain.BookingRepository;
+import ma.flashtix.booking.domain.BookingStatus;
+import ma.flashtix.booking.service.TicketLimitLock;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.http.MediaType;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+class BookingApiTest {
+
+    @Autowired private MockMvc mvc;
+    @Autowired private BookingRepository repository;
+    @MockBean private CatalogClient catalog;
+    @MockBean private WaitingRoomGateway waitingRoom;
+    @MockBean private InventoryGateway inventory;
+    @MockBean private TicketLimitLock limitLock; // fonction propre à PostgreSQL, absente de H2
+    @MockBean private JwtDecoder jwtDecoder;
+
+    @BeforeEach
+    void setUp() {
+        repository.deleteAll();
+        when(catalog.getEvent(7L)).thenReturn(Map.of("id", 7, "title", "Concert", "price", 150.5));
+        when(waitingRoom.isAdmitted(any(), anyLong())).thenReturn(true);
+        when(inventory.hold(anyLong(), anyLong(), anyInt(), any())).thenReturn(true);
+    }
+
+    private static RequestPostProcessor user(String sub, String role) {
+        return jwt().jwt(j -> j.subject(sub).claim("email", sub + "@test.com")
+                        .claim("realm_access", Map.of("roles", List.of(role))))
+                .authorities(SecurityConfig::keycloakRoles);
+    }
+
+    private ResultActions create(String sub, String body) throws Exception {
+        return mvc.perform(post("/api/bookings").with(user(sub, "CLIENT"))
+                .contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+
+    private Booking saved(String clientId, int quantity, LocalDateTime createdAt) {
+        return repository.save(new Booking(clientId, clientId + "@test.com", null, 7L, "Concert", quantity,
+                List.of(), BigDecimal.TEN, createdAt));
+    }
+
+    @Test
+    void createsPendingBookingWithCatalogPriceAndClientFromToken() throws Exception {
+        create("sara", """
+                {"eventId":7,"quantity":2,"seats":["A12","A13"],"totalAmount":1,"clientId":"ahmed"}""")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("PENDING"))
+                .andExpect(jsonPath("$.totalAmount").value(301.0))
+                .andExpect(jsonPath("$.seats", hasSize(2)));
+
+        Booking b = repository.findAll().get(0);
+        assertThat(b.getClientId()).isEqualTo("sara");
+        assertThat(b.getClientEmail()).isEqualTo("sara@test.com");
+        verify(inventory).hold(b.getId(), 7L, 2, List.of("A12", "A13"));
+    }
+
+    @Test
+    void requiresTokenAndClientRole() throws Exception {
+        mvc.perform(get("/api/bookings/me")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/bookings/me").with(user("org", "ORGANIZER"))).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void refusesInvalidRequests() throws Exception {
+        create("sara", "{\"eventId\":7,\"quantity\":5}").andExpect(status().isBadRequest());
+        create("sara", "{\"eventId\":7}").andExpect(status().isBadRequest());
+        create("sara", "{\"quantity\":1}").andExpect(status().isBadRequest());
+        create("sara", "{\"eventId\":7,\"quantity\":2,\"seats\":[\"A12\"]}").andExpect(status().isBadRequest());
+        assertThat(repository.count()).isZero();
+        verify(inventory, never()).hold(anyLong(), anyLong(), anyInt(), any());
+    }
+
+    @Test
+    void refusesAccountWithoutEmail() throws Exception {
+        mvc.perform(post("/api/bookings").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"eventId\":7,\"quantity\":1}")
+                        .with(jwt().jwt(j -> j.subject("x").claim("realm_access", Map.of("roles", List.of("CLIENT"))))
+                                .authorities(SecurityConfig::keycloakRoles)))
+                .andExpect(status().isUnprocessableEntity());
+    }
+
+    @Test
+    void limitsToFourTicketsPerClientAndEvent() throws Exception {
+        saved("sara", 3, LocalDateTime.now());
+        saved("ahmed", 4, LocalDateTime.now());
+
+        create("sara", "{\"eventId\":7,\"quantity\":2}").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("Maximum 4 billets par client et par événement"));
+        create("sara", "{\"eventId\":7,\"quantity\":1}").andExpect(status().isCreated());
+    }
+
+    @Test
+    void cancelledAndOverdueBookingsDoNotCountInTheLimit() throws Exception {
+        saved("sara", 4, LocalDateTime.now().minusMinutes(6));
+        Booking cancelled = saved("sara", 4, LocalDateTime.now());
+        cancelled.cancel();
+        repository.save(cancelled);
+
+        create("sara", "{\"eventId\":7,\"quantity\":4}").andExpect(status().isCreated());
+    }
+
+    @Test
+    void savesNothingWhenSeatIsTakenTokenIsRefusedOrCatalogIsDown() throws Exception {
+        when(inventory.hold(anyLong(), anyLong(), anyInt(), any())).thenReturn(false);
+        create("sara", "{\"eventId\":7,\"quantity\":1,\"seats\":[\"A12\"]}").andExpect(status().isConflict());
+
+        when(waitingRoom.isAdmitted(eq("bad"), anyLong())).thenReturn(false);
+        create("sara", "{\"eventId\":7,\"quantity\":1,\"entryToken\":\"bad\"}").andExpect(status().isForbidden());
+
+        when(catalog.getEvent(8L)).thenReturn(Map.of("error", "indisponible", "id", 8));
+        create("sara", "{\"eventId\":8,\"quantity\":1}").andExpect(status().isServiceUnavailable());
+
+        assertThat(repository.count()).isZero();
+        verify(inventory, never()).release(any());
+    }
+
+    @Test
+    void clientsOnlySeeAndCancelTheirOwnBookings() throws Exception {
+        Booking sara = saved("sara", 1, LocalDateTime.now());
+
+        mvc.perform(get("/api/bookings/me").with(user("sara", "CLIENT"))).andExpect(jsonPath("$", hasSize(1)));
+        mvc.perform(get("/api/bookings/" + sara.getId()).with(user("sara", "CLIENT"))).andExpect(status().isOk());
+
+        mvc.perform(get("/api/bookings/me").with(user("ahmed", "CLIENT"))).andExpect(jsonPath("$", hasSize(0)));
+        mvc.perform(get("/api/bookings/" + sara.getId()).with(user("ahmed", "CLIENT")))
+                .andExpect(status().isNotFound());
+        mvc.perform(post("/api/bookings/" + sara.getId() + "/cancel").with(user("ahmed", "CLIENT")))
+                .andExpect(status().isNotFound());
+        assertThat(repository.findById(sara.getId()).orElseThrow().getStatus()).isEqualTo(BookingStatus.PENDING);
+        verify(inventory, never()).release(any());
+    }
+
+    @Test
+    void cancelsOnlyUnpaidBookingsAndReleasesSeats() throws Exception {
+        Booking pending = saved("sara", 1, LocalDateTime.now());
+        mvc.perform(post("/api/bookings/" + pending.getId() + "/cancel").with(user("sara", "CLIENT")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CANCELLED"));
+        verify(inventory).release(pending.getId());
+
+        Booking paid = saved("sara", 1, LocalDateTime.now());
+        paid.confirm();
+        paid = repository.save(paid);
+        mvc.perform(post("/api/bookings/" + paid.getId() + "/cancel").with(user("sara", "CLIENT")))
+                .andExpect(status().isConflict());
+        verify(inventory, never()).release(paid.getId());
+    }
+}
