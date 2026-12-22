@@ -1,0 +1,7 @@
+# Remplace application.yml pendant les tests : pas de Config Server.
+spring:
+  application:
+    name: booking-service
+  cloud:
+    config:
+      enabled: false
