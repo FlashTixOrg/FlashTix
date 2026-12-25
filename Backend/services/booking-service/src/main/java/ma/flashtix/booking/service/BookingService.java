@@ -1,7 +1,9 @@
 package ma.flashtix.booking.service;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
@@ -13,12 +15,14 @@ import ma.flashtix.booking.client.WaitingRoomGateway;
 import ma.flashtix.booking.domain.Booking;
 import ma.flashtix.booking.domain.BookingRepository;
 import ma.flashtix.booking.domain.BookingStatus;
+import ma.flashtix.booking.domain.EventSnapshot;
 import ma.flashtix.booking.domain.PaymentOutcome;
 import ma.flashtix.booking.web.dto.BookingResponse;
 import ma.flashtix.booking.web.dto.CreateBookingRequest;
 import ma.flashtix.booking.web.dto.PaymentResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -39,10 +43,12 @@ public class BookingService {
     private final PaymentGateway payment;
     private final TicketLimitLock limitLock;
     private final TransactionTemplate transaction;
+    private final Duration ticketValidity;
 
     public BookingService(BookingRepository bookings, CatalogClient catalog, WaitingRoomGateway waitingRoom,
                           InventoryGateway inventory, PaymentGateway payment, TicketLimitLock limitLock,
-                          TransactionTemplate transaction) {
+                          TransactionTemplate transaction,
+                          @Value("${booking.ticket-validity:4h}") Duration ticketValidity) {
         this.bookings = bookings;
         this.catalog = catalog;
         this.waitingRoom = waitingRoom;
@@ -50,6 +56,7 @@ public class BookingService {
         this.payment = payment;
         this.limitLock = limitLock;
         this.transaction = transaction;
+        this.ticketValidity = ticketValidity;
     }
 
     /** Jeton d'entrée, prix officiel, plafond de 4 billets, verrou des places, puis enregistrement. */
@@ -64,14 +71,13 @@ public class BookingService {
         if (!waitingRoom.isAdmitted(request.entryToken(), request.eventId())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Jeton d'entrée invalide ou expiré");
         }
-        Map<String, Object> event = catalog.getEvent(request.eventId());
-        BigDecimal unitPrice = officialPrice(event);
+        EventSnapshot event = snapshot(request.eventId(), catalog.getEvent(request.eventId()));
 
         AtomicReference<Long> heldBookingId = new AtomicReference<>();
         try {
             return transaction.execute(tx -> {
                 LocalDateTime now = LocalDateTime.now();
-                Booking booking = newBooking(client, request, event, unitPrice, now);
+                Booking booking = newBooking(client, request, event, now);
 
                 limitLock.acquire(client.id(), request.eventId());
                 long alreadyTaken = bookings.countActiveTickets(client.id(), request.eventId(), now);
@@ -85,7 +91,7 @@ public class BookingService {
                     throw new ResponseStatusException(HttpStatus.CONFLICT, "Place déjà prise, choisissez-en une autre");
                 }
                 heldBookingId.set(booking.getId());
-                return BookingResponse.of(booking);
+                return response(booking);
             });
         } catch (RuntimeException e) {
             if (heldBookingId.get() != null) { // places verrouillées mais commande non enregistrée
@@ -97,12 +103,12 @@ public class BookingService {
 
     @Transactional(readOnly = true)
     public List<BookingResponse> findMine(Client client) {
-        return bookings.findByClientIdOrderByCreatedAtDesc(client.id()).stream().map(BookingResponse::of).toList();
+        return bookings.findByClientIdOrderByCreatedAtDesc(client.id()).stream().map(this::response).toList();
     }
 
     @Transactional(readOnly = true)
     public BookingResponse findOne(Client client, Long id) {
-        return BookingResponse.of(owned(client, id));
+        return response(owned(client, id));
     }
 
     public BookingResponse cancel(Client client, Long id) {
@@ -116,7 +122,7 @@ public class BookingService {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                         "Seule une commande en attente de paiement peut être annulée");
             }
-            return BookingResponse.of(booking);
+            return response(booking);
         });
         releaseSeats(id);
         return cancelled;
@@ -161,8 +167,8 @@ public class BookingService {
                 String key = b.startPayment(idempotencyKey);
                 bookings.flush();
                 return new PaymentStart(known, new PaymentRequest(key, b.getId(), b.getClientId(),
-                        b.getClientEmail(), b.getClientName(), b.getEventId(), b.getEventTitle(), b.getQuantity(),
-                        b.getSeats(), b.getTotalAmount()));
+                        b.getClientEmail(), b.getClientName(), b.getEventId(), b.getEventTitle(), b.getEventDate(),
+                        b.getEventCity(), b.getQuantity(), b.getSeats(), b.getTotalAmount()));
             });
         } catch (DataIntegrityViolationException e) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
@@ -188,23 +194,39 @@ public class BookingService {
         return new ResponseStatusException(HttpStatus.NOT_FOUND, "Commande introuvable");
     }
 
-    private static Booking newBooking(Client client, CreateBookingRequest request, Map<String, Object> event,
-                                      BigDecimal unitPrice, LocalDateTime now) {
+    private static Booking newBooking(Client client, CreateBookingRequest request, EventSnapshot event,
+                                      LocalDateTime now) {
         try {
-            return new Booking(client.id(), client.email(), client.name(), request.eventId(),
-                    (String) event.get("title"), request.quantity(), request.seats(), unitPrice, now);
+            return new Booking(client.id(), client.email(), client.name(), event, request.quantity(),
+                    request.seats(), now);
         } catch (IllegalArgumentException e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage(), e);
         }
     }
 
     /** CatalogClient répond sans prix quand l'événement est introuvable ou le catalogue indisponible. */
-    private static BigDecimal officialPrice(Map<String, Object> event) {
+    private static EventSnapshot snapshot(Long eventId, Map<String, Object> event) {
         if (event == null || !(event.get("price") instanceof Number price)) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     "Événement introuvable ou catalogue indisponible");
         }
-        return new BigDecimal(price.toString());
+        return new EventSnapshot(eventId, (String) event.get("title"), eventDate(event), (String) event.get("city"),
+                new BigDecimal(price.toString()));
+    }
+
+    /** Une date absente ou illisible n'empêche pas de réserver. */
+    private static LocalDateTime eventDate(Map<String, Object> event) {
+        Object date = event.get("eventDate");
+        try {
+            return date == null ? null : LocalDateTime.parse(date.toString());
+        } catch (DateTimeParseException e) {
+            log.warn("Date illisible pour l'événement {} : {}", event.get("id"), date);
+            return null;
+        }
+    }
+
+    private BookingResponse response(Booking booking) {
+        return BookingResponse.of(booking, booking.isTicketUsable(LocalDateTime.now(), ticketValidity));
     }
 
     /** Un échec n'est pas grave : le verrou expire tout seul au bout de 5 minutes. */

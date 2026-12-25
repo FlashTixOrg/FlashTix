@@ -40,6 +40,9 @@ public class Booking {
     @Column(nullable = false)
     private Long eventId;
     private String eventTitle;
+    /** Début de l'événement ; null si le catalogue ne le donne pas. */
+    private LocalDateTime eventDate;
+    private String eventCity;
 
     @Column(nullable = false)
     private Integer quantity;
@@ -83,25 +86,27 @@ public class Booking {
      *
      * @param seats places numérotées (une par billet), ou liste vide en admission générale
      */
-    public Booking(String clientId, String clientEmail, String clientName, Long eventId, String eventTitle,
-                   int quantity, List<String> seats, BigDecimal unitPrice, LocalDateTime now) {
+    public Booking(String clientId, String clientEmail, String clientName, EventSnapshot event,
+                   int quantity, List<String> seats, LocalDateTime now) {
         if (quantity < 1 || quantity > MAX_TICKETS) {
             throw new IllegalArgumentException("Le nombre de billets doit être compris entre 1 et " + MAX_TICKETS);
         }
         if (!seats.isEmpty() && (seats.size() != quantity || seats.stream().distinct().count() != quantity)) {
             throw new IllegalArgumentException("Il faut une place différente par billet");
         }
-        if (unitPrice.signum() < 0) {
+        if (event.unitPrice().signum() < 0) {
             throw new IllegalArgumentException("Le prix ne peut pas être négatif");
         }
         this.clientId = clientId;
         this.clientEmail = clientEmail;
         this.clientName = clientName;
-        this.eventId = eventId;
-        this.eventTitle = eventTitle;
+        this.eventId = event.id();
+        this.eventTitle = event.title();
+        this.eventDate = event.date();
+        this.eventCity = event.city();
         this.quantity = quantity;
         this.seats = new ArrayList<>(seats);
-        this.totalAmount = unitPrice.multiply(BigDecimal.valueOf(quantity));
+        this.totalAmount = event.unitPrice().multiply(BigDecimal.valueOf(quantity));
         this.status = BookingStatus.PENDING;
         this.createdAt = now;
         this.expiresAt = now.plus(HOLD_DURATION);
@@ -132,6 +137,21 @@ public class Booking {
         return paymentKey;
     }
 
+    /** Délai de paiement dépassé. Une commande déjà débitée attend sa confirmation, elle n'expire pas. */
+    public boolean isOverdue(LocalDateTime now) {
+        return status == BookingStatus.PENDING && paymentOutcome != PaymentOutcome.ACCEPTED && !expiresAt.isAfter(now);
+    }
+
+    /**
+     * Calculé, jamais enregistré : après l'événement, la commande reste CONFIRMED (elle a bien été
+     * payée) mais ses billets ne servent plus.
+     *
+     * @param validity durée pendant laquelle un billet sert encore après le début de l'événement
+     */
+    public boolean isTicketUsable(LocalDateTime now, Duration validity) {
+        return status == BookingStatus.CONFIRMED && (eventDate == null || now.isBefore(eventDate.plus(validity)));
+    }
+
     private boolean leavePending(BookingStatus target) {
         if (status != BookingStatus.PENDING) {
             return false;
@@ -146,6 +166,8 @@ public class Booking {
     public String getClientName() { return clientName; }
     public Long getEventId() { return eventId; }
     public String getEventTitle() { return eventTitle; }
+    public LocalDateTime getEventDate() { return eventDate; }
+    public String getEventCity() { return eventCity; }
     public Integer getQuantity() { return quantity; }
     public List<String> getSeats() { return List.copyOf(seats); }
     public BigDecimal getTotalAmount() { return totalAmount; }

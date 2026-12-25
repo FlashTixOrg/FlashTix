@@ -2,9 +2,16 @@
 spring:
   application:
     name: booking-service
+  config:
+    import: "file:../../config-repo/application.yml" # la vraie configuration Kafka
   cloud:
     config:
       enabled: false
+  kafka:
+    listener:
+      auto-startup: false # activé seulement dans BookingKafkaTest
 eureka:
   client:
     enabled: false
+booking:
+  expiry-interval: PT1H # les tests lancent le job eux-mêmes

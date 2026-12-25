@@ -16,6 +16,10 @@ spring:
     properties:
       hibernate:
         format_sql: true
+  kafka:
+    producer:
+      properties:
+        max.block.ms: 10000 # si Kafka est arrêté, ne pas bloquer le job 60 s par commande
   security:
     oauth2:
       resourceserver:
@@ -26,6 +30,11 @@ spring:
 # quand les vrais clients OpenFeign existeront.
 booking:
   stubs-enabled: true
+  # Fréquence du job qui expire les commandes non payées (format ISO-8601)
+  expiry-interval: PT15S
+  # Un billet reste utilisable jusqu'à 4 h après le début de l'événement
+  # (le catalogue ne donne pas d'heure de fin)
+  ticket-validity: 4h
 
 eureka:
   client:

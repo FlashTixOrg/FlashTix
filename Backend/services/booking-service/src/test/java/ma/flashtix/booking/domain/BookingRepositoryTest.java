@@ -20,8 +20,9 @@ class BookingRepositoryTest {
 
     @Test
     void idIsKnownBeforeInsertAndBookingIsReloadedIntact() {
-        Booking saved = repository.save(new Booking("sub-1", "sara@test.com", "Sara", 7L, "Concert", 2,
-                List.of("A13", "A12"), new BigDecimal("150.50"), LocalDateTime.of(2026, 12, 22, 20, 0)));
+        Booking saved = repository.save(new Booking("sub-1", "sara@test.com", "Sara",
+                new EventSnapshot(7L, "Concert", null, "Tanger", new BigDecimal("150.50")), 2, List.of("A13", "A12"),
+                LocalDateTime.of(2026, 12, 22, 20, 0)));
 
         assertThat(saved.getId()).isNotNull();
         assertThat(rowCount()).isZero(); // id attribué, aucune ligne encore écrite

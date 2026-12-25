@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -15,8 +16,8 @@ class BookingTest {
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 12, 22, 20, 0);
 
     private static Booking booking(int quantity, List<String> seats) {
-        return new Booking("sub-1", "sara@test.com", "Sara", 7L, "Concert", quantity, seats,
-                new BigDecimal("150.50"), NOW);
+        return new Booking("sub-1", "sara@test.com", "Sara",
+                new EventSnapshot(7L, "Concert", NOW.plusDays(1), "Tanger", new BigDecimal("150.50")), quantity, seats, NOW);
     }
 
     @Test
@@ -55,6 +56,19 @@ class BookingTest {
 
         b.cancel();
         assertThat(b.isPayable(NOW)).isFalse();
+    }
+
+    @Test
+    void ticketIsUsableOnlyWhenPaidAndEventIsNotOver() {
+        Booking b = booking(1, List.of());
+        Duration validity = Duration.ofHours(4);
+        assertThat(b.isTicketUsable(NOW, validity)).isFalse(); // pas encore payée
+
+        b.confirm();
+        LocalDateTime end = b.getEventDate().plusHours(4);
+        assertThat(b.isTicketUsable(end.minusSeconds(1), validity)).isTrue();
+        assertThat(b.isTicketUsable(end, validity)).isFalse();
+        assertThat(b.getStatus()).isEqualTo(BookingStatus.CONFIRMED);
     }
 
     @Test

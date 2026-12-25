@@ -27,6 +27,8 @@ import ma.flashtix.booking.config.SecurityConfig;
 import ma.flashtix.booking.domain.Booking;
 import ma.flashtix.booking.domain.BookingRepository;
 import ma.flashtix.booking.domain.BookingStatus;
+import ma.flashtix.booking.domain.EventSnapshot;
+import ma.flashtix.booking.domain.PaymentOutcome;
 import ma.flashtix.booking.service.TicketLimitLock;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -39,6 +41,7 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -46,6 +49,7 @@ class BookingApiTest {
 
     @Autowired private MockMvc mvc;
     @Autowired private BookingRepository repository;
+    @Autowired private TransactionTemplate transaction;
     @MockBean private CatalogClient catalog;
     @MockBean private WaitingRoomGateway waitingRoom;
     @MockBean private InventoryGateway inventory;
@@ -56,7 +60,8 @@ class BookingApiTest {
     @BeforeEach
     void setUp() {
         repository.deleteAll();
-        when(catalog.getEvent(7L)).thenReturn(Map.of("id", 7, "title", "Concert", "price", 150.5));
+        when(catalog.getEvent(7L)).thenReturn(Map.of("id", 7, "title", "Concert", "price", 150.5,
+                "eventDate", "2030-06-01T18:00:00", "city", "Tanger"));
         when(waitingRoom.isAdmitted(any(), anyLong())).thenReturn(true);
         when(inventory.hold(anyLong(), anyLong(), anyInt(), any())).thenReturn(true);
     }
@@ -73,8 +78,8 @@ class BookingApiTest {
     }
 
     private Booking saved(String clientId, int quantity, LocalDateTime createdAt) {
-        return repository.save(new Booking(clientId, clientId + "@test.com", null, 7L, "Concert", quantity,
-                List.of(), BigDecimal.TEN, createdAt));
+        return repository.save(new Booking(clientId, clientId + "@test.com", null,
+                new EventSnapshot(7L, "Concert", null, "Tanger", BigDecimal.TEN), quantity, List.of(), createdAt));
     }
 
     @Test
@@ -84,6 +89,9 @@ class BookingApiTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("PENDING"))
                 .andExpect(jsonPath("$.totalAmount").value(301.0))
+                .andExpect(jsonPath("$.eventDate").value("2030-06-01T18:00:00"))
+                .andExpect(jsonPath("$.eventCity").value("Tanger"))
+                .andExpect(jsonPath("$.ticketUsable").value(false))
                 .andExpect(jsonPath("$.seats", hasSize(2)));
 
         Booking b = repository.findAll().get(0);
@@ -135,6 +143,30 @@ class BookingApiTest {
         repository.save(cancelled);
 
         create("sara", "{\"eventId\":7,\"quantity\":4}").andExpect(status().isCreated());
+    }
+
+    @Test
+    void paidBookingWaitingForConfirmationStillCountsInTheLimit() throws Exception {
+        Booking paid = saved("sara", 4, LocalDateTime.now().minusMinutes(6));
+        recordPayment(paid);
+        create("sara", "{\"eventId\":7,\"quantity\":1}").andExpect(status().isConflict());
+    }
+
+    @Test
+    void ticketStaysUsableUntilFourHoursAfterTheStart() throws Exception {
+        for (var hours : Map.of(3, true, 5, false).entrySet()) {
+            Booking b = new Booking("sara", "sara@test.com", null, new EventSnapshot(7L, "Match",
+                    LocalDateTime.now().minusHours(hours.getKey()), "Tanger", BigDecimal.TEN), 1, List.of(),
+                    LocalDateTime.now().minusDays(1));
+            b.confirm();
+            mvc.perform(get("/api/bookings/" + repository.save(b).getId()).with(user("sara", "CLIENT")))
+                    .andExpect(jsonPath("$.status").value("CONFIRMED"))
+                    .andExpect(jsonPath("$.ticketUsable").value(hours.getValue()));
+        }
+    }
+
+    private void recordPayment(Booking b) {
+        transaction.executeWithoutResult(tx -> repository.recordPayment(b.getId(), PaymentOutcome.ACCEPTED));
     }
 
     @Test

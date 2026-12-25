@@ -1,6 +1,7 @@
 package ma.flashtix.booking.client;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 import ma.flashtix.booking.domain.PaymentOutcome;
 
@@ -16,7 +17,7 @@ public interface PaymentGateway {
     PaymentOutcome pay(PaymentRequest request);
 
     record PaymentRequest(String idempotencyKey, Long bookingId, String clientId, String clientEmail,
-                          String clientName, Long eventId, String eventTitle, int quantity, List<String> seats,
-                          BigDecimal amount) {
+                          String clientName, Long eventId, String eventTitle, LocalDateTime eventDate,
+                          String eventCity, int quantity, List<String> seats, BigDecimal amount) {
     }
 }

@@ -27,6 +27,7 @@ import ma.flashtix.booking.client.WaitingRoomGateway;
 import ma.flashtix.booking.domain.Booking;
 import ma.flashtix.booking.domain.BookingRepository;
 import ma.flashtix.booking.domain.BookingStatus;
+import ma.flashtix.booking.domain.EventSnapshot;
 import ma.flashtix.booking.domain.PaymentOutcome;
 import ma.flashtix.booking.service.TicketLimitLock;
 import org.junit.jupiter.api.BeforeEach;
@@ -46,6 +47,8 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 @AutoConfigureMockMvc
 class BookingPaymentTest {
 
+    private static final LocalDateTime EVENT_DATE = LocalDateTime.of(2030, 6, 1, 18, 0);
+
     @Autowired private MockMvc mvc;
     @Autowired private BookingRepository repository;
     @MockBean private CatalogClient catalog;
@@ -62,8 +65,9 @@ class BookingPaymentTest {
     }
 
     private Booking saved(LocalDateTime createdAt) {
-        return repository.save(new Booking("sara", "sara@test.com", "Sara", 7L, "Concert", 2,
-                List.of("A12", "A13"), new BigDecimal("150.50"), createdAt));
+        return repository.save(new Booking("sara", "sara@test.com", "Sara",
+                new EventSnapshot(7L, "Concert", EVENT_DATE, "Tanger", new BigDecimal("150.50")), 2,
+                List.of("A12", "A13"), createdAt));
     }
 
     private ResultActions send(String sub, Long id, String action, String key) throws Exception {
@@ -89,6 +93,8 @@ class BookingPaymentTest {
         assertThat(sent.idempotencyKey()).isEqualTo("k1");
         assertThat(sent.bookingId()).isEqualTo(b.getId());
         assertThat(sent.amount()).isEqualByComparingTo("301.00");
+        assertThat(sent.eventDate()).isEqualTo(EVENT_DATE);
+        assertThat(sent.eventCity()).isEqualTo("Tanger");
         assertThat(sent.seats()).containsExactly("A12", "A13");
         assertThat(repository.findById(b.getId()).orElseThrow().getStatus()).isEqualTo(BookingStatus.PENDING);
     }
