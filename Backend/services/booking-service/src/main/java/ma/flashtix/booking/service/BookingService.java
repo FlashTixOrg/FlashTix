@@ -72,6 +72,9 @@ public class BookingService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Jeton d'entrée invalide ou expiré");
         }
         EventSnapshot event = snapshot(request.eventId(), catalog.getEvent(request.eventId()));
+        if (event.isOver(LocalDateTime.now(), ticketValidity)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Cet événement est terminé");
+        }
 
         AtomicReference<Long> heldBookingId = new AtomicReference<>();
         try {

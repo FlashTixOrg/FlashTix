@@ -153,6 +153,20 @@ class BookingApiTest {
     }
 
     @Test
+    void refusesFinishedEventsButAcceptsUnknownOrUnreadableDates() throws Exception {
+        when(catalog.getEvent(9L)).thenReturn(Map.of("title", "Match", "price", 100,
+                "eventDate", LocalDateTime.now().minusHours(5).toString()));
+        create("sara", "{\"eventId\":9,\"quantity\":1}").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("Cet événement est terminé"));
+        verify(inventory, never()).hold(anyLong(), anyLong(), anyInt(), any());
+
+        when(catalog.getEvent(9L)).thenReturn(Map.of("title", "Match", "price", 100));
+        create("sara", "{\"eventId\":9,\"quantity\":1}").andExpect(status().isCreated());
+        when(catalog.getEvent(9L)).thenReturn(Map.of("title", "Match", "price", 100, "eventDate", "bientôt"));
+        create("sara", "{\"eventId\":9,\"quantity\":1}").andExpect(status().isCreated());
+    }
+
+    @Test
     void ticketStaysUsableUntilFourHoursAfterTheStart() throws Exception {
         for (var hours : Map.of(3, true, 5, false).entrySet()) {
             Booking b = new Booking("sara", "sara@test.com", null, new EventSnapshot(7L, "Match",
