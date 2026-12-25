@@ -47,6 +47,17 @@ class BookingTest {
     }
 
     @Test
+    void isPayableUntilThirtySecondsBeforeExpiry() {
+        Booking b = booking(1, List.of());
+        assertThat(b.isPayable(b.getExpiresAt().minusSeconds(30))).isTrue();
+        assertThat(b.isPayable(b.getExpiresAt().minusSeconds(29))).isFalse();
+        assertThat(b.isPayable(b.getExpiresAt().plusSeconds(1))).isFalse();
+
+        b.cancel();
+        assertThat(b.isPayable(NOW)).isFalse();
+    }
+
+    @Test
     void onlyPendingBookingsChangeStatus() {
         Booking confirmed = booking(1, List.of());
         assertThat(confirmed.confirm()).isTrue();

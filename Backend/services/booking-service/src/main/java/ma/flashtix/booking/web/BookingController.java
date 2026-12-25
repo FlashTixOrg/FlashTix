@@ -7,6 +7,7 @@ import ma.flashtix.booking.service.BookingService;
 import ma.flashtix.booking.service.Client;
 import ma.flashtix.booking.web.dto.BookingResponse;
 import ma.flashtix.booking.web.dto.CreateBookingRequest;
+import ma.flashtix.booking.web.dto.PaymentResponse;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -14,6 +15,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
@@ -54,6 +56,13 @@ public class BookingController {
     @PostMapping("/{id}/cancel")
     public BookingResponse cancel(@PathVariable Long id, @AuthenticationPrincipal Jwt jwt) {
         return bookingService.cancel(client(jwt), id);
+    }
+
+    /** Le front génère une clé (UUID) par commande et la renvoie telle quelle à chaque essai. */
+    @PostMapping("/{id}/pay")
+    public PaymentResponse pay(@PathVariable Long id, @RequestHeader("Idempotency-Key") String idempotencyKey,
+                               @AuthenticationPrincipal Jwt jwt) {
+        return bookingService.pay(client(jwt), id, idempotencyKey);
     }
 
     private static Client client(Jwt jwt) {

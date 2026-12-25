@@ -14,6 +14,8 @@ public class Booking {
     /** Durée du verrou sur les places. */
     public static final Duration HOLD_DURATION = Duration.ofMinutes(5);
     public static final int MAX_TICKETS = 4;
+    /** En dessous, le paiement risquerait d'aboutir après la libération des places. */
+    public static final Duration MIN_TIME_TO_PAY = Duration.ofSeconds(30);
 
     /**
      * SEQUENCE et non IDENTITY : l'identifiant est connu avant l'INSERT, ce qui permet
@@ -61,6 +63,17 @@ public class Booking {
     @Column(nullable = false)
     private LocalDateTime expiresAt;
 
+    /**
+     * Clé d'idempotence du premier essai de paiement, réutilisée pour tous les suivants.
+     * Unique : la même clé ne peut pas « payer » deux commandes.
+     */
+    @Column(unique = true, length = 100)
+    private String paymentKey;
+
+    /** Null tant que Payment n'a pas répondu. */
+    @Enumerated(EnumType.STRING)
+    private PaymentOutcome paymentOutcome;
+
     /** Réservé à JPA. */
     protected Booking() {}
 
@@ -103,6 +116,22 @@ public class Booking {
     /** @return false si la commande n'était plus PENDING (rien n'est modifié) */
     public boolean expire() { return leavePending(BookingStatus.EXPIRED); }
 
+    public boolean isPayable(LocalDateTime now) {
+        return status == BookingStatus.PENDING && !now.plus(MIN_TIME_TO_PAY).isAfter(expiresAt);
+    }
+
+    /**
+     * Une commande n'est débitée qu'une fois : seule la première clé est retenue.
+     *
+     * @return la clé à envoyer à Payment
+     */
+    public String startPayment(String key) {
+        if (paymentKey == null) {
+            paymentKey = key;
+        }
+        return paymentKey;
+    }
+
     private boolean leavePending(BookingStatus target) {
         if (status != BookingStatus.PENDING) {
             return false;
@@ -123,4 +152,6 @@ public class Booking {
     public BookingStatus getStatus() { return status; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public LocalDateTime getExpiresAt() { return expiresAt; }
+    public boolean isPaymentStarted() { return paymentKey != null; }
+    public PaymentOutcome getPaymentOutcome() { return paymentOutcome; }
 }

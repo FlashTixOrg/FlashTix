@@ -2,7 +2,9 @@ package ma.flashtix.booking.client.stub;
 
 import java.util.List;
 import ma.flashtix.booking.client.InventoryGateway;
+import ma.flashtix.booking.client.PaymentGateway;
 import ma.flashtix.booking.client.WaitingRoomGateway;
+import ma.flashtix.booking.domain.PaymentOutcome;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -21,12 +23,18 @@ public class StubGateways {
     private static final Logger log = LoggerFactory.getLogger(StubGateways.class);
 
     public StubGateways() {
-        log.warn("Bouchons actifs : jeton d'entrée non vérifié et places non verrouillées");
+        log.warn("Bouchons actifs : jeton d'entrée non vérifié, places non verrouillées, paiement non débité");
     }
 
     @Bean
     public WaitingRoomGateway stubWaitingRoomGateway() {
         return (entryToken, eventId) -> true;
+    }
+
+    /** Accepte sans rien débiter ni publier sur Kafka : la commande reste donc PENDING. */
+    @Bean
+    public PaymentGateway stubPaymentGateway() {
+        return request -> PaymentOutcome.ACCEPTED;
     }
 
     @Bean

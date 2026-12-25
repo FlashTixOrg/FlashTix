@@ -7,13 +7,19 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import ma.flashtix.booking.client.CatalogClient;
 import ma.flashtix.booking.client.InventoryGateway;
+import ma.flashtix.booking.client.PaymentGateway;
+import ma.flashtix.booking.client.PaymentGateway.PaymentRequest;
 import ma.flashtix.booking.client.WaitingRoomGateway;
 import ma.flashtix.booking.domain.Booking;
 import ma.flashtix.booking.domain.BookingRepository;
+import ma.flashtix.booking.domain.BookingStatus;
+import ma.flashtix.booking.domain.PaymentOutcome;
 import ma.flashtix.booking.web.dto.BookingResponse;
 import ma.flashtix.booking.web.dto.CreateBookingRequest;
+import ma.flashtix.booking.web.dto.PaymentResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,20 +30,24 @@ import org.springframework.web.server.ResponseStatusException;
 public class BookingService {
 
     private static final Logger log = LoggerFactory.getLogger(BookingService.class);
+    private static final int MAX_KEY_LENGTH = 100;
 
     private final BookingRepository bookings;
     private final CatalogClient catalog;
     private final WaitingRoomGateway waitingRoom;
     private final InventoryGateway inventory;
+    private final PaymentGateway payment;
     private final TicketLimitLock limitLock;
     private final TransactionTemplate transaction;
 
     public BookingService(BookingRepository bookings, CatalogClient catalog, WaitingRoomGateway waitingRoom,
-                          InventoryGateway inventory, TicketLimitLock limitLock, TransactionTemplate transaction) {
+                          InventoryGateway inventory, PaymentGateway payment, TicketLimitLock limitLock,
+                          TransactionTemplate transaction) {
         this.bookings = bookings;
         this.catalog = catalog;
         this.waitingRoom = waitingRoom;
         this.inventory = inventory;
+        this.payment = payment;
         this.limitLock = limitLock;
         this.transaction = transaction;
     }
@@ -98,6 +108,10 @@ public class BookingService {
     public BookingResponse cancel(Client client, Long id) {
         BookingResponse cancelled = transaction.execute(tx -> {
             Booking booking = owned(client, id);
+            if (booking.isPaymentStarted()) { // le client a peut-être déjà été débité
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "Un paiement est en cours, la commande ne peut plus être annulée");
+            }
             if (!booking.cancel()) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                         "Seule une commande en attente de paiement peut être annulée");
@@ -108,10 +122,70 @@ public class BookingService {
         return cancelled;
     }
 
-    /** 404 et non 403 : on ne révèle pas qu'une commande d'un autre client existe. */
+    /**
+     * Paie la commande. Double clic, nouvel envoi ou second onglet : Payment reçoit toujours la
+     * même clé pour une commande donnée, donc un seul débit.
+     */
+    public PaymentResponse pay(Client client, Long id, String idempotencyKey) {
+        if (idempotencyKey.isBlank() || idempotencyKey.length() > MAX_KEY_LENGTH) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Clé d'idempotence invalide");
+        }
+        PaymentStart start = startPayment(client, id, idempotencyKey);
+        if (start.outcome() != null) {
+            return new PaymentResponse(id, start.outcome(), start.request().amount());
+        }
+
+        // Hors transaction : on ne garde pas la ligne verrouillée pendant l'appel réseau
+        PaymentOutcome outcome;
+        try {
+            outcome = payment.pay(start.request());
+        } catch (RuntimeException e) {
+            log.warn("Payment n'a pas répondu pour la commande {}", id, e);
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Paiement indisponible, réessayez", e);
+        }
+        transaction.executeWithoutResult(tx -> bookings.recordPayment(id, outcome));
+        return new PaymentResponse(id, outcome, start.request().amount());
+    }
+
+    /** Enregistre la clé AVANT l'appel, pour qu'un essai interrompu soit repris avec la même. */
+    private PaymentStart startPayment(Client client, Long id, String idempotencyKey) {
+        try {
+            return transaction.execute(tx -> {
+                Booking b = locked(client, id);
+                PaymentOutcome known = b.getStatus() == BookingStatus.CONFIRMED
+                        ? PaymentOutcome.ACCEPTED : b.getPaymentOutcome();
+                if (known == null && !b.isPayable(LocalDateTime.now())) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT,
+                            "Commande expirée ou non payable, réservez à nouveau");
+                }
+                String key = b.startPayment(idempotencyKey);
+                bookings.flush();
+                return new PaymentStart(known, new PaymentRequest(key, b.getId(), b.getClientId(),
+                        b.getClientEmail(), b.getClientName(), b.getEventId(), b.getEventTitle(), b.getQuantity(),
+                        b.getSeats(), b.getTotalAmount()));
+            });
+        } catch (DataIntegrityViolationException e) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Clé d'idempotence déjà utilisée pour une autre commande", e);
+        }
+    }
+
+    /** @param outcome résultat déjà connu, ou null s'il faut appeler Payment */
+    private record PaymentStart(PaymentOutcome outcome, PaymentRequest request) {
+    }
+
+    private Booking locked(Client client, Long id) {
+        return bookings.lockByIdAndClientId(id, client.id()).orElseThrow(BookingService::notFound);
+    }
+
     private Booking owned(Client client, Long id) {
         return bookings.findByIdAndClientId(id, client.id())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Commande introuvable"));
+                .orElseThrow(BookingService::notFound);
+    }
+
+    /** 404 et non 403 : on ne révèle pas qu'une commande d'un autre client existe. */
+    private static ResponseStatusException notFound() {
+        return new ResponseStatusException(HttpStatus.NOT_FOUND, "Commande introuvable");
     }
 
     private static Booking newBooking(Client client, CreateBookingRequest request, Map<String, Object> event,

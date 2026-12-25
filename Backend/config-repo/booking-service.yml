@@ -22,7 +22,7 @@ spring:
         jwt:
           issuer-uri: http://localhost:8180/realms/flashtix
 
-# Bouchons de Waiting-room et Inventory (acceptent tout) : à passer à false
+# Bouchons de Waiting-room, Inventory et Payment (acceptent tout) : à passer à false
 # quand les vrais clients OpenFeign existeront.
 booking:
   stubs-enabled: true

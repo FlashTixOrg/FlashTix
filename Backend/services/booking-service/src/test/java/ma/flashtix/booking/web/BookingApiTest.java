@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import ma.flashtix.booking.client.CatalogClient;
 import ma.flashtix.booking.client.InventoryGateway;
+import ma.flashtix.booking.client.PaymentGateway;
 import ma.flashtix.booking.client.WaitingRoomGateway;
 import ma.flashtix.booking.config.SecurityConfig;
 import ma.flashtix.booking.domain.Booking;
@@ -48,6 +49,7 @@ class BookingApiTest {
     @MockBean private CatalogClient catalog;
     @MockBean private WaitingRoomGateway waitingRoom;
     @MockBean private InventoryGateway inventory;
+    @MockBean private PaymentGateway payment;
     @MockBean private TicketLimitLock limitLock; // fonction propre à PostgreSQL, absente de H2
     @MockBean private JwtDecoder jwtDecoder;
 
