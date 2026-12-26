@@ -141,7 +141,7 @@ curl -X POST http://localhost:8180/realms/flashtix/protocol/openid-connect/token
 ```
 Copiez l'`access_token` et utilisez-le dans vos requêtes :
 ```bash
-curl -H "Authorization: Bearer <VOTRE_TOKEN>" http://localhost:8080/api/bookings/test
+curl -H "Authorization: Bearer <VOTRE_TOKEN>" http://localhost:8080/api/bookings/me
 ```
 
 ---
@@ -177,7 +177,7 @@ Redis n'a pas d'interface graphique par défaut, mais vous pouvez tester son fon
 ## 📨 8. Kafka (Communication Asynchrone)
 
 Kafka tourne en mode **KRaft** (un seul nœud, sans ZooKeeper), avec un heap limité à 256 Mo.
-La configuration et les classes de messages sont prêtes, mais **aucun producteur ni consommateur** n'est encore écrit.
+**Booking** lit déjà `payment.succeeded` et `payment.failed`, et publie `hold.expired`. Payment et Inventory restent à brancher.
 
 *   **Depuis les services lancés avec `mvn`** : `localhost:9092` (déjà configuré dans `config-repo/application.yml`).
 *   **Depuis un autre conteneur** : `kafka:29092`.
@@ -205,7 +205,7 @@ Chaque service a sa propre copie des noms de topics (`config/KafkaTopics`) et de
 | `payment.failed` | `PaymentFailedEvent` | Payment | Booking, Inventory, Notification |
 | `hold.expired` | `HoldExpiredEvent` | Booking | Inventory, Notification |
 
-`bookingId` et `clientEmail` sont obligatoires dans chaque message. Les producteurs et les consommateurs restent à écrire, avec la logique métier de chaque service.
+`bookingId` et `clientEmail` sont obligatoires dans chaque message. Un message peut arriver deux fois : chaque consommateur doit ignorer les doublons.
 
 ### Ouvrir la console Kafka (Redpanda Console)
 La console n'est pas lancée par défaut, pour économiser la mémoire. Pour la démarrer :

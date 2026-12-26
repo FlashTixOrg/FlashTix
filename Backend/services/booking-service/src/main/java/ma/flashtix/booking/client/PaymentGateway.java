@@ -1,0 +1,23 @@
+package ma.flashtix.booking.client;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.List;
+import ma.flashtix.booking.domain.PaymentOutcome;
+
+/** Ce dont Booking a besoin chez Payment. */
+public interface PaymentGateway {
+
+    /**
+     * Débite le client. Payment doit renvoyer le résultat du premier appel, sans nouveau débit,
+     * quand il reçoit une clé déjà connue (y compris si les deux appels sont simultanés).
+     *
+     * @throws RuntimeException si Payment ne répond pas : on ignore alors si le débit a eu lieu
+     */
+    PaymentOutcome pay(PaymentRequest request);
+
+    record PaymentRequest(String idempotencyKey, Long bookingId, String clientId, String clientEmail,
+                          String clientName, Long eventId, String eventTitle, LocalDateTime eventDate,
+                          String eventCity, int quantity, List<String> seats, BigDecimal amount) {
+    }
+}
