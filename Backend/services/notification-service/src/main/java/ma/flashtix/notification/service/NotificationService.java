@@ -9,11 +9,11 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.function.Consumer;
 import ma.flashtix.notification.config.NotificationProperties;
-import ma.flashtix.notification.messaging.event.EventReminderEvent;
 import ma.flashtix.notification.messaging.event.HoldExpiredEvent;
 import ma.flashtix.notification.messaging.event.PaymentFailedEvent;
 import ma.flashtix.notification.messaging.event.PaymentSucceededEvent;
 import ma.flashtix.notification.messaging.event.TicketInfo;
+import ma.flashtix.notification.reminder.Reminder;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -99,7 +99,7 @@ public class NotificationService {
         });
     }
 
-    public void sendReminder(EventReminderEvent e) {
+    public void sendReminder(Reminder e) {
         once(NotificationType.REMINDER, e.bookingId(), e.clientEmail(), bookingId -> {
             String html = render("email/reminder", Map.of(
                     "name", displayName(e.clientName()),

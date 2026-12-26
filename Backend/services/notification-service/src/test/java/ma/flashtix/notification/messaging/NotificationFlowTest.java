@@ -16,10 +16,14 @@ import jakarta.mail.Multipart;
 import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
 import java.time.Duration;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
 import ma.flashtix.notification.config.KafkaTopics;
+import ma.flashtix.notification.reminder.Reminder;
+import ma.flashtix.notification.reminder.ReminderStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -40,7 +44,7 @@ import org.springframework.mail.javamail.JavaMailSender;
         "notification.mail-enabled=true"
 })
 @EmbeddedKafka(partitions = 1, topics = {
-        KafkaTopics.PAYMENT_SUCCEEDED, KafkaTopics.PAYMENT_FAILED, KafkaTopics.HOLD_EXPIRED, KafkaTopics.EVENT_REMINDER})
+        KafkaTopics.PAYMENT_SUCCEEDED, KafkaTopics.PAYMENT_FAILED, KafkaTopics.HOLD_EXPIRED})
 class NotificationFlowTest {
 
     @Autowired
@@ -48,6 +52,10 @@ class NotificationFlowTest {
 
     @MockBean
     JavaMailSender mailSender;
+
+    /** Pas de Redis ici : voir ReminderTest. */
+    @MockBean
+    ReminderStore reminders;
 
     @BeforeEach
     void setUp() {
@@ -96,22 +104,24 @@ class NotificationFlowTest {
     }
 
     @Test
-    void paymentFailedAndReminderAreSent() throws Exception {
+    void paymentFailedIsSent() throws Exception {
         kafka.send(KafkaTopics.PAYMENT_FAILED, "404", """
                 {"bookingId":404,"clientEmail":"sara@example.com","eventId":7,"eventTitle":"Théâtre","reason":"carte refusée"}
                 """);
-        kafka.send(KafkaTopics.EVENT_REMINDER, "405", """
-                {"bookingId":405,"clientEmail":"sara@example.com","eventTitle":"Festival","eventDate":"2026-07-01T18:00:00"}
-                """);
 
-        ArgumentCaptor<MimeMessage> captor = ArgumentCaptor.forClass(MimeMessage.class);
-        verify(mailSender, timeout(10_000).times(2)).send(captor.capture());
-        List<String> subjects = new ArrayList<>();
-        for (MimeMessage m : captor.getAllValues()) {
-            subjects.add(m.getSubject());
-        }
-        assertThat(subjects).anyMatch(s -> s.contains("Échec du paiement"))
-                .anyMatch(s -> s.contains("Rappel : Festival"));
+        assertThat(captureSent().getSubject()).contains("Échec du paiement");
+    }
+
+    @Test
+    void paidBookingGetsAReminderTheDayBefore() {
+        LocalDateTime eventDate = LocalDateTime.now().plusDays(10).withNano(0);
+        kafka.send(KafkaTopics.PAYMENT_SUCCEEDED, "405", """
+                {"bookingId":405,"clientEmail":"sara@example.com","eventTitle":"Festival","eventDate":"%s"}
+                """.formatted(eventDate));
+
+        verify(reminders, timeout(10_000)).save(
+                new Reminder(405L, "sara@example.com", null, "Festival", eventDate, null),
+                eventDate.minusDays(1).atZone(ZoneId.systemDefault()).toInstant());
     }
 
     private MimeMessage captureSent() {

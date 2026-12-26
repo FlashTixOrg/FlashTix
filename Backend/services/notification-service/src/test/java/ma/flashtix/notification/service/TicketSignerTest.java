@@ -3,6 +3,7 @@ package ma.flashtix.notification.service;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ma.flashtix.notification.config.NotificationProperties;
+import java.time.Duration;
 import org.junit.jupiter.api.Test;
 
 class TicketSignerTest {
@@ -25,6 +26,6 @@ class TicketSignerTest {
     }
 
     private static NotificationProperties props(String secret) {
-        return new NotificationProperties(false, "from@test", secret, "http://front", 100);
+        return new NotificationProperties(false, "from@test", secret, "http://front", 100, Duration.ofHours(24));
     }
 }

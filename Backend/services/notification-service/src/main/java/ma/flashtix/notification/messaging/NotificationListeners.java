@@ -1,10 +1,10 @@
 package ma.flashtix.notification.messaging;
 
 import ma.flashtix.notification.config.KafkaTopics;
-import ma.flashtix.notification.messaging.event.EventReminderEvent;
 import ma.flashtix.notification.messaging.event.HoldExpiredEvent;
 import ma.flashtix.notification.messaging.event.PaymentFailedEvent;
 import ma.flashtix.notification.messaging.event.PaymentSucceededEvent;
+import ma.flashtix.notification.reminder.ReminderScheduler;
 import ma.flashtix.notification.service.NotificationService;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
@@ -17,14 +17,17 @@ import org.springframework.stereotype.Component;
 public class NotificationListeners {
 
     private final NotificationService notifications;
+    private final ReminderScheduler reminders;
 
-    public NotificationListeners(NotificationService notifications) {
+    public NotificationListeners(NotificationService notifications, ReminderScheduler reminders) {
         this.notifications = notifications;
+        this.reminders = reminders;
     }
 
     @KafkaListener(topics = KafkaTopics.PAYMENT_SUCCEEDED)
     public void onPaymentSucceeded(PaymentSucceededEvent event) {
         notifications.sendConfirmation(event);
+        reminders.schedule(event);
     }
 
     @KafkaListener(topics = KafkaTopics.PAYMENT_FAILED)
@@ -35,10 +38,5 @@ public class NotificationListeners {
     @KafkaListener(topics = KafkaTopics.HOLD_EXPIRED)
     public void onHoldExpired(HoldExpiredEvent event) {
         notifications.sendExpiration(event);
-    }
-
-    @KafkaListener(topics = KafkaTopics.EVENT_REMINDER)
-    public void onEventReminder(EventReminderEvent event) {
-        notifications.sendReminder(event);
     }
 }
