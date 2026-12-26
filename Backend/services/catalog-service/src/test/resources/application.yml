@@ -1,0 +1,29 @@
+# Remplace application.yml pendant les tests : ni Config Server, ni Eureka, base H2, cache en mémoire.
+spring:
+  application:
+    name: catalog-service
+  cloud:
+    config:
+      enabled: false
+  cache:
+    type: simple
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: http://localhost:0/inutilise
+      client:
+        registration:
+          catalog-service:
+            provider: keycloak
+            client-id: catalog-service
+            client-secret: test
+            authorization-grant-type: client_credentials
+        provider:
+          keycloak:
+            token-uri: http://localhost:0/inutilise
+eureka:
+  client:
+    enabled: false
+catalog:
+  jobs-enabled: false # les tests lancent les jobs eux-mêmes
