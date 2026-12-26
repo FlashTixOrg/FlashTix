@@ -177,19 +177,20 @@ Redis n'a pas d'interface graphique par défaut, mais vous pouvez tester son fon
 ## 📨 8. Kafka (Communication Asynchrone)
 
 Kafka tourne en mode **KRaft** (un seul nœud, sans ZooKeeper), avec un heap limité à 256 Mo.
-Il est configuré mais **pas encore câblé dans le code** (aucun producteur ni consommateur pour l'instant).
+Inventory publie les expirations et les changements de disponibilité. Catalog consomme les changements de disponibilité.
 
 *   **Depuis les services lancés avec `mvn`** : `localhost:9092` (déjà configuré dans `config-repo/application.yml`).
 *   **Depuis un autre conteneur** : `kafka:29092`.
 
 ### Les topics
-Le conteneur `kafka-init` crée ces 3 topics (3 partitions, réplication 1). La création automatique de topics est désactivée.
+Le conteneur `kafka-init` crée ces 4 topics (3 partitions, réplication 1). La création automatique de topics est désactivée.
 
 | Topic | Rôle |
 | :--- | :--- |
 | `payment.succeeded` | Paiement réussi : Inventory passe les places en VENDUE, Booking confirme la commande |
 | `payment.failed` | Paiement échoué : Inventory libère les places, Booking annule la commande |
 | `hold.expired` | Verrou de 5 minutes expiré : la commande passe à EXPIRÉE |
+| `inventory.availability.changed` | État initial du stock et passages entre COMPLET et DISPONIBLE, transmis à Catalog |
 
 Pour vérifier les topics en ligne de commande :
 ```bash

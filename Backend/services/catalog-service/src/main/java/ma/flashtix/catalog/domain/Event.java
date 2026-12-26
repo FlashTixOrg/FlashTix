@@ -15,6 +15,14 @@ public class Event {
     private Integer capacity;
     private Double price;
 
+    @org.hibernate.annotations.Formula("""
+            (select case when s.is_full then 'COMPLET' else 'DISPONIBLE' end
+             from catalog_stock_state s where s.event_id = id)
+            """)
+    private String stockStatus;
+
+    public String getStockStatus() { return stockStatus; }
+
     // Constructeur vide obligatoire
     public Event() {}
 
