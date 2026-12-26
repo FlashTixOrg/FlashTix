@@ -12,10 +12,22 @@ spring:
   jpa:
     hibernate:
       ddl-auto: update
-    show-sql: true
-    properties:
-      hibernate:
-        format_sql: true
+    show-sql: false # la boîte d'envoi est lue chaque seconde
+  kafka:
+    producer:
+      properties:
+        max.block.ms: 10000 # si Kafka est arrêté, ne pas bloquer le job 60 s
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: http://localhost:8180/realms/flashtix
+
+payment:
+  # Part des paiements refusés par la banque simulée, de 0 à 1 (0.3 = 30 % d'échecs pour tester la compensation)
+  failure-rate: 0
+  publish-interval: PT1S
+  refund-interval: PT1M
 
 eureka:
   client:
