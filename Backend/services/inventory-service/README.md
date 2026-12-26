@@ -59,7 +59,7 @@ Si PostgreSQL demande un mot de passe, utiliser `SPRING_DATASOURCE_PASSWORD`.
 La suite crée ses propres événements et utilise des JWT de test.
 
 Pour inclure les tests des messages Kafka, fournir également `INVENTORY_TEST_KAFKA`
-avec l’adresse d’un broker de test contenant les quatre topics du projet.
+avec l’adresse d’un broker de test contenant les trois topics du projet.
 
 ## Initialiser le stock lors de la publication
 
@@ -86,7 +86,7 @@ demande sans numéro de place sur un événement à plusieurs catégories, ce ch
 est obligatoire. Les événements à catégorie unique acceptent le contrat historique.
 Le raccordement de cette API au processus de publication appartient à Catalog.
 
-## Disponibilité et notification de Catalog
+## Disponibilité
 
 Catalog appelle `GET /internal/inventory/events/{eventId}/availability` avec son JWT
 pour obtenir le nombre de places réservables par catégorie et au total. Un événement
@@ -98,13 +98,6 @@ Exemple de réponse :
 {"eventId":7,"available":3,"categories":[{"code":"FOSSE","capacity":3,"available":3},{"code":"VIP","capacity":2,"available":0}]}
 ```
 
-Le topic `inventory.availability.changed` porte l’état initial et chaque passage
-entre zéro et au moins une place réservable pour l’ensemble de l’événement.
-La clé Kafka est l’identifiant d’événement, la valeur contient `eventId`,
-`revision` et `full`. La transition est enregistrée dans la transaction de stock,
-puis envoyée avec reprise après panne. Catalog conserve la révision la plus récente
-et expose `stockStatus` dans ses réponses événement : `COMPLET`, `DISPONIBLE`,
-ou null en attendant la première synchronisation. Ce champ décrit le stock ;
-la décision d’ouvrir les ventes dépend également du calendrier et de la modération.
-Sur une infrastructure Compose existante, exécuter `docker compose run --rm kafka-init`
-pour créer le topic avant le déploiement.
+Catalog interroge cette route à intervalle régulier pour les événements en vente et en déduit
+le passage à `COMPLET` ou le retour à `VENTES_OUVERTES`. Un court retard ne provoque pas de survente :
+Inventory refuse toujours un blocage sans place disponible.

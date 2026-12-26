@@ -4,7 +4,6 @@ import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
@@ -37,33 +36,5 @@ public class AvailabilityService {
                 (rs, i) -> new Category(rs.getString(1), rs.getLong(2), rs.getLong(3)), eventId, eventId);
         if (categories.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Stock introuvable");
         return new Availability(eventId, categories.stream().mapToLong(Category::available).sum(), categories);
-    }
-
-    // L'appelant détient le verrou transactionnel de l'événement.
-    public void refresh(long eventId) {
-        boolean full = db.queryForObject(STOCK + "select not exists(select 1" + FROM + "where " + FREE + ")",
-                Boolean.class, eventId, eventId);
-        record(eventId, full);
-    }
-
-    public void record(long eventId, boolean full) {
-        db.update("""
-                insert into inventory_stock_transitions(event_id,is_full,published)
-                select ?,?,false where (select is_full from inventory_stock_transitions
-                    where event_id=? order by revision desc limit 1) is distinct from ?
-                """, eventId, full, eventId, full);
-    }
-
-    @Transactional
-    public void initializeLegacyStocks() {
-        var ids = db.queryForList("""
-                select distinct s.event_id from seats s where not exists (
-                  select 1 from inventory_stock_transitions t where t.event_id=s.event_id)
-                order by s.event_id limit 100
-                """, Long.class);
-        for (long id : ids) {
-            db.query("select pg_advisory_xact_lock(?)", rs -> { }, id);
-            refresh(id);
-        }
     }
 }

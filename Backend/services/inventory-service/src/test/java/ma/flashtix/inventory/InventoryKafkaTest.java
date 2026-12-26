@@ -42,7 +42,6 @@ import static org.awaitility.Awaitility.await;
 @EnabledIfEnvironmentVariable(named = "INVENTORY_TEST_KAFKA", matches = ".+")
 class InventoryKafkaTest {
     @Autowired ma.flashtix.inventory.service.AvailabilityService availability;
-    @Autowired ma.flashtix.inventory.messaging.StockPublisher stocks;
     @Autowired InventoryService inventory;
     @Autowired ExpirationPublisher expirations;
     @Autowired KafkaTemplate<String, Object> kafka;
@@ -62,17 +61,14 @@ class InventoryKafkaTest {
     }
 
     @Test
-    void lastHoldExpiresAndReopensStockOnce() {
+    void expiredHoldReopensStock() {
         assertThat(availability.read(event).available()).isZero();
         db.update("update inventory_holds set expires_at=now()-interval '1 second' where booking_id=?", booking);
         assertThat(availability.read(event).available()).isOne();
         expirations.expireDue();
         expirations.expireDue();
-        assertThat(db.queryForList("select is_full from inventory_stock_transitions where event_id=? order by revision",
-                Boolean.class, event)).containsExactly(false, true, false);
-        while (stocks.publishNext()) { /* acquitter les transitions via le broker de test */ }
-        assertThat(db.queryForObject("select count(*) from inventory_stock_transitions where event_id=? and not published",
-                Integer.class, event)).isZero();
+        assertThat(outcome()).isEqualTo("EXPIRED");
+        assertThat(availability.read(event).available()).isOne();
     }
 
     @Test
@@ -86,8 +82,7 @@ class InventoryKafkaTest {
         inventory.release(booking);
         assertThat(seatStatus()).isEqualTo("VENDUE");
         assertThat(outcome()).isEqualTo("SOLD");
-        assertThat(db.queryForList("select is_full from inventory_stock_transitions where event_id=? order by revision",
-                Boolean.class, event)).containsExactly(false, true);
+        assertThat(availability.read(event).available()).isZero();
         assertThat(redis.hasKey(seatKey())).isFalse();
     }
 
@@ -146,7 +141,7 @@ class InventoryKafkaTest {
                 return CompletableFuture.failedFuture(new IllegalStateException("Kafka indisponible"));
             }
         };
-        var unavailablePublisher = new ExpirationPublisher(db, entities, offline, availability);
+        var unavailablePublisher = new ExpirationPublisher(db, entities, offline);
         assertThatThrownBy(() -> transaction.execute(status -> unavailablePublisher.publishNext()))
                 .isInstanceOf(IllegalStateException.class);
         assertThat(published()).isFalse();

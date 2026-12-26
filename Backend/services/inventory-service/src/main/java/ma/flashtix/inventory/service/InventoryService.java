@@ -31,10 +31,7 @@ public class InventoryService {
     private final JdbcTemplate jdbc;
     private final StringRedisTemplate redis;
 
-    private final AvailabilityService availability;
-
-    public InventoryService(EntityManager db, JdbcTemplate jdbc, StringRedisTemplate redis, AvailabilityService availability) {
-        this.availability = availability;
+    public InventoryService(EntityManager db, JdbcTemplate jdbc, StringRedisTemplate redis) {
         this.db = db;
         this.jdbc = jdbc;
         this.redis = redis;
@@ -100,15 +97,12 @@ public class InventoryService {
         List<String> seats = selection.getResultList();
         if (seats.size() != quantity) throw conflict();
 
-        // Une expiration peut avoir rouvert le stock juste avant cette réservation.
-        availability.record(eventId, false);
         Instant expiresAt = now.plus(TTL);
         db.persist(new InventoryHold(bookingId, eventId, expiresAt, !requested.isEmpty(), seats, clientEmail, category));
         db.flush();
         Long result = redis.execute(HOLD, keys(eventId, seats), Long.toString(bookingId),
                 Long.toString(expiresAt.toEpochMilli()));
         if (!Long.valueOf(1).equals(result)) throw conflict();
-        availability.refresh(eventId);
     }
 
     @Transactional
@@ -142,8 +136,6 @@ public class InventoryService {
         if (!hold.activeAt(now)) {
             if (!hold.closed()) {
                 hold.finish(Outcome.EXPIRED);
-                db.flush();
-                availability.refresh(hold.eventId());
             }
             if (requested == Outcome.SOLD && !hold.sold()) {
                 hold.recordLatePayment(paymentId);
@@ -159,8 +151,6 @@ public class InventoryService {
         }
         redis.execute(RELEASE, keys(hold.eventId(), hold.seats()), Long.toString(bookingId));
         hold.finish(requested);
-        db.flush();
-        availability.refresh(hold.eventId());
     }
 
     private void lock(long key) {

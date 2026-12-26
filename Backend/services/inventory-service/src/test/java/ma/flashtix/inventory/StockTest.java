@@ -66,8 +66,6 @@ class StockTest {
                 .andExpect(jsonPath("$.categories[1].capacity").value(2))
                 .andExpect(jsonPath("$.categories[1].available").value(0));
         api.perform(get(url).with(jwt().jwt(j -> j.claim("azp", "frontend")))).andExpect(status().isForbidden());
-        assertThat(db.queryForList("select is_full from inventory_stock_transitions where event_id=?",
-                Boolean.class, event)).containsExactly(false);
     }
 
     @Test

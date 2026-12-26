@@ -1,7 +1,6 @@
 package ma.flashtix.inventory.messaging;
 
 import jakarta.persistence.EntityManager;
-import ma.flashtix.inventory.service.AvailabilityService;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -22,10 +21,7 @@ public class ExpirationPublisher {
     private final EntityManager db;
     private final KafkaTemplate<String, Object> kafka;
 
-    private final AvailabilityService availability;
-
-    public ExpirationPublisher(JdbcTemplate jdbc, EntityManager db, KafkaTemplate<String, Object> kafka, AvailabilityService availability) {
-        this.availability = availability;
+    public ExpirationPublisher(JdbcTemplate jdbc, EntityManager db, KafkaTemplate<String, Object> kafka) {
         this.jdbc = jdbc;
         this.db = db;
         this.kafka = kafka;
@@ -33,17 +29,12 @@ public class ExpirationPublisher {
 
     @Transactional
     public void expireDue() {
-        var affected = jdbc.queryForList("""
+        jdbc.update("""
                 update inventory_holds set released = true, outcome = 'EXPIRED'
                 where booking_id in (select booking_id from inventory_holds
                     where released = false and expires_at <= statement_timestamp()
                     order by expires_at limit 500 for update skip locked)
-                returning event_id
-                """, Long.class);
-        for (long id : affected.stream().distinct().sorted().toList()) {
-            jdbc.query("select pg_advisory_xact_lock(?)", rs -> { }, id);
-            availability.refresh(id);
-        }
+                """);
     }
 
     // La ligne expirée sert de boîte d’envoi durable jusqu’à l’acquittement Kafka.

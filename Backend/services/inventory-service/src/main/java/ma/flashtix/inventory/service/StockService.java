@@ -18,11 +18,8 @@ public class StockService {
 
     private final JdbcTemplate db;
 
-    private final AvailabilityService availability;
-
-    public StockService(JdbcTemplate db, AvailabilityService availability) {
+    public StockService(JdbcTemplate db) {
         this.db = db;
-        this.availability = availability;
     }
 
     @Transactional
@@ -72,7 +69,6 @@ public class StockService {
         }
         if (!existing.isEmpty()) throw incompatible();
         flush(inserts);
-        availability.refresh(eventId);
     }
 
     private void flush(List<Object[]> inserts) {
