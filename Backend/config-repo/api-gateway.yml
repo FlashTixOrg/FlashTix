@@ -19,7 +19,7 @@ spring:
         - id: catalog-route
           uri: lb://catalog-service
           predicates:
-            - Path=/api/events/**
+            - Path=/api/events/**,/api/organizers/**
         - id: booking-route
           uri: lb://booking-service
           predicates:

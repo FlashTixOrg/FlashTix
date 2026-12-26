@@ -230,6 +230,30 @@ Puis ouvrez [http://localhost:9000](http://localhost:9000). Pour l'arrêter : `d
 
 ---
 
+## 🎫 8 quinquies. Catalog Service
+
+| Méthode | Route | Rôle Keycloak | Effet |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/events` | public | Recherche paginée par 12 : `city`, `category`, `from`, `to`, `minPrice`, `maxPrice`, `page` |
+| `GET` | `/api/events/{id}` | public | Détail et places restantes. Un événement non publié n'est visible que par son organisateur et les admins. |
+| `POST` / `PUT` | `/api/events`, `/api/events/{id}` | `ORGANIZER` | Créer, modifier (brouillon uniquement, et seulement les siens) |
+| `POST` | `/api/events/{id}/submit` | `ORGANIZER` | Soumettre à validation |
+| `GET` | `/api/events/mine` | `ORGANIZER` | Ses événements |
+| `GET` | `/api/events/pending` | `ADMIN` | Événements à valider |
+| `POST` | `/api/events/{id}/approve`, `/reject`, `/suspend`, `/resume`, `/cancel` | `ADMIN` | `reject` et `suspend` demandent `{"reason": "..."}` |
+| `PUT` / `GET` | `/api/organizers/me` | `ORGANIZER` | Demander la validation de son compte (`{"companyName": "..."}`), voir son statut |
+| `GET` / `POST` | `/api/organizers?status=`, `/api/organizers/{id}/approve`, `/reject` | `ADMIN` | Valider les comptes organisateurs |
+
+**Cycle de vie** : `BROUILLON` → `EN_ATTENTE` → `PUBLIE` → `VENTES_OUVERTES` ⇄ `COMPLET` → `TERMINE`, avec `SUSPENDU` et `ANNULE` décidés par l'administrateur.
+*   **Validation** : Catalog crée d'abord le stock dans Inventory. Si Inventory ne répond pas, l'événement reste `EN_ATTENTE`.
+*   **Automatique** : ouverture à `salesOpenAt` (vérifiée toutes les 10 s), places restantes lues chez Inventory toutes les 30 s, `TERMINE` 4 h après le début.
+*   **Annulation** : Catalog demande les remboursements à Payment, et réessaie chaque minute si Payment ne répond pas.
+*   **Cache** : les recherches restent 60 s dans Redis. Si Redis est arrêté, le catalogue lit PostgreSQL.
+
+⚠️ `price` est le prix unique de l'événement. Il vaut `null` si les catégories ont des prix différents : Booking ne gère pas encore le choix d'une catégorie et refuse alors la réservation.
+
+---
+
 ## 💳 8 quater. Payment Service
 
 Paiement **simulé**, appelé uniquement par les autres services (aucune route dans la Gateway).
@@ -270,7 +294,7 @@ Les opérations sensibles sont des scripts Lua (`src/main/resources/scripts/`) :
 | `wr:token:{jeton}` | HASH (TTL) | `clientId`, `eventId`, `expiresAt` |
 | `wr:events` | SET | événements ayant une file active |
 
-⚠️ La vérification « ventes ouvertes » (statut `VENTES_OUVERTES` dans Catalog) n'est pas encore faite : Catalog n'expose pas encore ce statut.
+⚠️ La vérification « ventes ouvertes » n'est pas encore faite. Catalog expose maintenant le statut `VENTES_OUVERTES` dans `GET /api/events/{id}`.
 
 ---
 
