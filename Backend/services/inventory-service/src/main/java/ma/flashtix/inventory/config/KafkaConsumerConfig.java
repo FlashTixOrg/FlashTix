@@ -24,14 +24,9 @@ public class KafkaConsumerConfig {
         return new JsonMessageConverter();
     }
 
-    /**
-     * 3 tentatives au total (1 + 2 nouvelles tentatives, 1 s d'intervalle), puis le
-     * message est journalisé et ignoré. Pas de topic de lettres mortes (DLT).
-     * Un JSON invalide n'est pas réessayé : les erreurs de conversion sont fatales
-     * par défaut dans DefaultErrorHandler.
-     */
+    // Une panne temporaire de Redis ou PostgreSQL ne doit pas perdre un paiement.
     @Bean
     public DefaultErrorHandler kafkaErrorHandler() {
-        return new DefaultErrorHandler(new FixedBackOff(1000L, 2));
+        return new DefaultErrorHandler(new FixedBackOff(1000L, FixedBackOff.UNLIMITED_ATTEMPTS));
     }
 }

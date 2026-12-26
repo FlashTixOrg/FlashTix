@@ -93,7 +93,7 @@ services:
     command:
       - |
         set -e
-        for topic in payment.succeeded payment.failed hold.expired; do
+        for topic in payment.succeeded payment.failed hold.expired inventory.availability.changed; do
           /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists \
             --topic "$$topic" --partitions 3 --replication-factor 1
         done
