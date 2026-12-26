@@ -59,6 +59,8 @@ Toutes les technologies d'infrastructure tournent dans des conteneurs Docker. **
 6.  **kafka** (Port 9092) : Bus de messages asynchrone (mode KRaft, sans ZooKeeper).
 7.  **keycloak** (Port 8180) : Serveur d'authentification et de sécurité.
 
+8.  **mailpit** (Ports 1025 SMTP / 8025 web) : capture les emails envoyés par Notification. Interface : [http://localhost:8025](http://localhost:8025).
+
 S'y ajoutent deux conteneurs qui ne restent pas allumés :
 *   **kafka-init** : crée les topics Kafka au démarrage puis s'arrête (statut `Exited (0)`, c'est normal).
 *   **redpanda-console** (Port 9000) : interface web Kafka, lancée uniquement avec le profil `tools` (voir section 8).
@@ -68,7 +70,7 @@ S'y ajoutent deux conteneurs qui ne restent pas allumés :
 ```bash
 docker-compose up -d
 ```
-*Pour vérifier que tout tourne, tapez `docker ps`. Vous devez voir 7 conteneurs.*
+*Pour vérifier que tout tourne, tapez `docker ps`. Vous devez voir 8 conteneurs.*
 
 ---
 
@@ -187,7 +189,7 @@ Inventory publie les expirations et les changements de disponibilité. Catalog c
 *   **Depuis un autre conteneur** : `kafka:29092`.
 
 ### Les topics
-Le conteneur `kafka-init` crée ces 4 topics (3 partitions, réplication 1). La création automatique de topics est désactivée.
+Le conteneur `kafka-init` crée ces 5 topics (3 partitions, réplication 1). La création automatique de topics est désactivée.
 
 | Topic | Rôle |
 | :--- | :--- |
@@ -195,6 +197,7 @@ Le conteneur `kafka-init` crée ces 4 topics (3 partitions, réplication 1). La 
 | `payment.failed` | Paiement échoué : Inventory libère les places, Booking annule la commande |
 | `hold.expired` | Verrou de 5 minutes expiré : la commande passe à EXPIRÉE |
 | `inventory.availability.changed` | État initial du stock et passages entre COMPLET et DISPONIBLE, transmis à Catalog |
+| `event.reminder` | Rappel avant l'événement (publié par le planificateur de Booking) : Notification envoie l'email de rappel |
 
 Pour vérifier les topics en ligne de commande :
 ```bash
@@ -246,6 +249,45 @@ Les opérations sensibles sont des scripts Lua (`src/main/resources/scripts/`) :
 | `wr:events` | SET | événements ayant une file active |
 
 ⚠️ La vérification « ventes ouvertes » (statut `VENTES_OUVERTES` dans Catalog) n'est pas encore faite : Catalog n'expose pas encore ce statut.
+
+---
+
+## ✉️ 8 ter. Notification Service
+
+Pas de base de données, pas d'API métier : le service **réagit uniquement aux messages Kafka** et envoie des emails HTML (gabarits Thymeleaf dans `src/main/resources/templates/email/`).
+En développement, les emails arrivent dans **Mailpit** : [http://localhost:8025](http://localhost:8025).
+
+| Topic | Email envoyé |
+| :--- | :--- |
+| `payment.succeeded` | Confirmation + un **QR code signé** par billet (image intégrée) |
+| `payment.failed` | Échec du paiement, places libérées, lien pour réserver à nouveau |
+| `hold.expired` | Réservation expirée, places remises en vente |
+| `event.reminder` | Rappel avant l'événement |
+
+### Contrat des messages (JSON, à respecter par Payment / Booking)
+Les champs **`bookingId`** et **`clientEmail`** sont obligatoires ; sans eux, le message est journalisé et ignoré. Les autres champs sont facultatifs, les champs inconnus sont ignorés.
+
+```jsonc
+// payment.succeeded
+{ "bookingId": 101, "clientEmail": "sara@example.com", "clientName": "Sara",
+  "eventId": 7, "eventTitle": "Concert Tanger", "eventDate": "2026-06-20T20:00:00", "venue": "Tanger",
+  "amount": 600, "currency": "MAD",
+  "tickets": [ { "ticketId": "T-1", "seat": "A12", "category": "Tribune", "price": 300 } ] }
+  // sans "tickets" : "quantity" billets (1 par défaut) numérotés <bookingId>-1, -2...
+
+// payment.failed
+{ "bookingId": 101, "clientEmail": "...", "clientName": "...", "eventId": 7, "eventTitle": "...", "reason": "carte refusée" }
+
+// hold.expired
+{ "bookingId": 101, "clientEmail": "...", "clientName": "...", "eventId": 7, "eventTitle": "...", "seats": ["A12", "A13"] }
+
+// event.reminder
+{ "bookingId": 101, "clientEmail": "...", "clientName": "...", "eventTitle": "...", "eventDate": "2026-06-20T20:00:00", "venue": "..." }
+```
+
+**QR code** : contenu `FTX1.<ticketId>.<bookingId>.<eventId>.<signature HMAC-SHA256>`, signé avec `notification.ticket-secret` (`TicketSigner.verify` pour le contrôle à l'entrée).
+**Idempotence** : un même (type, `bookingId`) n'envoie qu'un email, même si le message est relivré.
+Pour lancer le service sans SMTP : `notification.mail-enabled: false` (les emails sont seulement journalisés).
 
 ---
 
