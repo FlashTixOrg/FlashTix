@@ -131,6 +131,16 @@ Keycloak gère l'authentification. Les routes `/api/events/**` sont publiques, m
 | `organizer1` | `organizer1` | ORGANIZER |
 | `admin1` | `admin1` | ADMIN |
 
+### Les clients de service (à créer dans le Realm `flashtix`)
+Les services s'appellent entre eux avec leur propre jeton. Payment et Inventory vérifient l'identifiant du client (claim `azp`).
+
+| Client Keycloak | Appelle |
+| :--- | :--- |
+| `booking-service` | Payment (payer, rembourser), Inventory (verrouiller, libérer) |
+| `catalog-service` | Inventory (créer le stock, lire les places restantes), Payment (annuler un événement) |
+
+Pour chacun : *Client authentication* et *Service accounts roles* activés, les autres flux désactivés.
+
 ### Comment obtenir un token pour tester les APIs ?
 Utilisez `curl` pour obtenir un token :
 ```bash
@@ -180,7 +190,7 @@ Redis n'a pas d'interface graphique par défaut, mais vous pouvez tester son fon
 
 Kafka tourne en mode **KRaft** (un seul nœud, sans ZooKeeper), avec un heap limité à 256 Mo.
 
-**Booking** lit déjà `payment.succeeded` et `payment.failed`, et publie `hold.expired`. Payment et Inventory restent à brancher.
+**Payment** publie `payment.succeeded` et `payment.failed` ; Booking, Inventory et Notification les lisent. Booking et Inventory publient `hold.expired`.
 
 
 *   **Depuis les services lancés avec `mvn`** : `localhost:9092` (déjà configuré dans `config-repo/application.yml`).
@@ -207,7 +217,7 @@ Chaque service a sa propre copie des noms de topics (`config/KafkaTopics`) et de
 | :--- | :--- | :--- | :--- |
 | `payment.succeeded` | `PaymentSucceededEvent` (+ `TicketInfo`) | Payment | Booking, Inventory, Notification |
 | `payment.failed` | `PaymentFailedEvent` | Payment | Booking, Inventory, Notification |
-| `hold.expired` | `HoldExpiredEvent` | Booking | Inventory, Notification |
+| `hold.expired` | `HoldExpiredEvent` | Booking, Inventory | Notification |
 
 `bookingId` et `clientEmail` sont obligatoires dans chaque message. Un message peut arriver deux fois : chaque consommateur doit ignorer les doublons.
 
@@ -217,6 +227,22 @@ La console n'est pas lancée par défaut, pour économiser la mémoire. Pour la 
 docker compose --profile tools up -d redpanda-console
 ```
 Puis ouvrez [http://localhost:9000](http://localhost:9000). Pour l'arrêter : `docker compose stop redpanda-console`.
+
+---
+
+## 💳 8 quater. Payment Service
+
+Paiement **simulé**, appelé uniquement par les autres services (aucune route dans la Gateway).
+
+| Méthode | Route | Appelé par | Rôle |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/internal/payments` | Booking | Payer une commande. Répond 200 avec `outcome` : `ACCEPTED` ou `REFUSED`. |
+| `PUT` | `/internal/payments/bookings/{bookingId}/refund` | Booking | Rembourser une commande (404 si aucun paiement accepté). |
+| `PUT` | `/internal/payments/events/{eventId}/cancellation` | Catalog | Rembourser tous les paiements d'un événement annulé et refuser les suivants. |
+
+**Pas de double débit** : `idempotencyKey` est unique en base et écrite avant le débit. La même clé renvoie toujours le premier résultat, même si deux appels arrivent en même temps. La même clé pour une autre commande donne un 409.
+**Aucun résultat perdu** : le message Kafka est enregistré avec le paiement, puis envoyé dans la seconde. Si Kafka est arrêté, il part à son retour.
+**Tester la compensation** : `payment.failure-rate` dans `config-repo/payment-service.yml` (`0.3` = 30 % de refus, `1` = tout refuser).
 
 ---
 
@@ -291,7 +317,7 @@ Pour lancer le service sans SMTP : `notification.mail-enabled: false` (les email
 - [x] Squelette des 6 microservices + Eureka + Gateway + Config
 - [x] Connexion aux bases de données PostgreSQL
 - [x] Sécurité de base avec Keycloak (JWT validé par la Gateway)
-- [ ] Câblage de Kafka (Producteurs / Consommateurs)
+- [x] Câblage de Kafka (Producteurs / Consommateurs)
 - [ ] Développement du Frontend Angular
 - [ ] Logique métier (Saga de réservation, Verrou Redis)
 
