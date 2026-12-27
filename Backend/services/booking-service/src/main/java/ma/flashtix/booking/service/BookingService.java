@@ -35,6 +35,7 @@ public class BookingService {
 
     private static final Logger log = LoggerFactory.getLogger(BookingService.class);
     private static final int MAX_KEY_LENGTH = 100;
+    private static final String NOT_PAYABLE = "Commande expirée ou non payable, réservez à nouveau";
 
     private final BookingRepository bookings;
     private final CatalogClient catalog;
@@ -149,6 +150,9 @@ public class BookingService {
             return new PaymentResponse(id, start.outcome(), start.request().amount());
         }
 
+        if (!inventory.keepForPayment(id)) { // jamais de débit pour des places déjà rendues
+            throw new ResponseStatusException(HttpStatus.CONFLICT, NOT_PAYABLE);
+        }
         // Hors transaction : on ne garde pas la ligne verrouillée pendant l'appel réseau
         PaymentOutcome outcome;
         try {
@@ -169,20 +173,33 @@ public class BookingService {
                 PaymentOutcome known = b.getStatus() == BookingStatus.CONFIRMED
                         ? PaymentOutcome.ACCEPTED : b.getPaymentOutcome();
                 if (known == null && !b.isPayable(LocalDateTime.now())) {
-                    throw new ResponseStatusException(HttpStatus.CONFLICT,
-                            "Commande expirée ou non payable, réservez à nouveau");
+                    throw new ResponseStatusException(HttpStatus.CONFLICT, NOT_PAYABLE);
                 }
                 String key = b.startPayment(idempotencyKey);
                 bookings.flush();
-                return new PaymentStart(known, new PaymentRequest(key, b.getId(), b.getClientId(),
-                        b.getClientEmail(), b.getClientName(), b.getEventId(), b.getEventTitle(), b.getEventDate(),
-                        b.getEventCity(), b.getQuantity(), b.getSeats(), b.getCategoryName(),
-                        b.getTotalAmount()));
+                return new PaymentStart(known, paymentRequest(b, key, false));
             });
         } catch (DataIntegrityViolationException e) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Clé d'idempotence déjà utilisée pour une autre commande", e);
         }
+    }
+
+    /**
+     * Payment n'avait pas répondu et le délai est passé. Il renvoie le résultat s'il a débité le client, sinon
+     * il refuse définitivement : la commande n'est jamais fermée alors qu'un débit reste possible.
+     */
+    void settleUnansweredPayment(Long id) {
+        PaymentRequest request = transaction.execute(tx -> bookings.findById(id)
+                .map(b -> paymentRequest(b, b.getPaymentKey(), true)).orElseThrow());
+        PaymentOutcome outcome = payment.pay(request);
+        transaction.executeWithoutResult(tx -> bookings.recordPayment(id, outcome));
+    }
+
+    private static PaymentRequest paymentRequest(Booking b, String key, boolean resultOnly) {
+        return new PaymentRequest(key, b.getId(), b.getClientId(), b.getClientEmail(), b.getClientName(),
+                b.getEventId(), b.getEventTitle(), b.getEventDate(), b.getEventCity(), b.getQuantity(), b.getSeats(),
+                b.getCategoryName(), b.getTotalAmount(), resultOnly);
     }
 
     /** @param outcome résultat déjà connu, ou null s'il faut appeler Payment */

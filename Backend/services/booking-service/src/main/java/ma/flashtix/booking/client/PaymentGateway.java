@@ -23,10 +23,13 @@ public interface PaymentGateway {
      */
     void refund(Long bookingId);
 
-    /** @param category nom affiché sur le billet, ou null */
+    /**
+     * @param category   nom affiché sur le billet, ou null
+     * @param resultOnly le délai est passé : Payment renvoie le résultat connu, ou refuse sans débiter
+     */
     record PaymentRequest(String idempotencyKey, Long bookingId, String clientId, String clientEmail,
                           String clientName, Long eventId, String eventTitle, LocalDateTime eventDate,
                           String eventCity, int quantity, List<String> seats, String category,
-                          BigDecimal amount) {
+                          BigDecimal amount, boolean resultOnly) {
     }
 }

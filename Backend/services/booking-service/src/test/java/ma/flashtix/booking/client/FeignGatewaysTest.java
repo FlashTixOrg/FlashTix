@@ -132,6 +132,15 @@ class FeignGatewaysTest {
         assertStatus(HttpStatus.SERVICE_UNAVAILABLE, () -> inventory.hold(101L, 7L, 1, List.of(), null));
 
         reply(204, "");
+        assertThat(inventory.keepForPayment(101L)).isTrue();
+        Call keep = CALLS.get(CALLS.size() - 1);
+        assertThat(keep.method() + " " + keep.uri()).isEqualTo("PUT /internal/inventory/holds/101/payment");
+        reply(409, "");
+        assertThat(inventory.keepForPayment(101L)).isFalse();
+        reply(500, "");
+        assertStatus(HttpStatus.SERVICE_UNAVAILABLE, () -> inventory.keepForPayment(101L));
+
+        reply(204, "");
         inventory.release(101L);
         Call release = CALLS.get(CALLS.size() - 1);
         assertThat(release.method() + " " + release.uri()).isEqualTo("DELETE /internal/inventory/holds/101");
@@ -185,7 +194,7 @@ class FeignGatewaysTest {
 
     private static PaymentRequest request() {
         return new PaymentRequest("k1", 101L, "sara", "sara@test.com", "Sara", 7L, "Concert",
-                LocalDateTime.of(2030, 6, 20, 20, 0), "Tanger", 2, List.of(), "Fosse", new BigDecimal("300.00"));
+                LocalDateTime.of(2030, 6, 20, 20, 0), "Tanger", 2, List.of(), "Fosse", new BigDecimal("300.00"), false);
     }
 
     private static void assertStatus(HttpStatus expected, Runnable call) {

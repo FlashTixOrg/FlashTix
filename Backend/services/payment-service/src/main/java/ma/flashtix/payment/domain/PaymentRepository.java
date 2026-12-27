@@ -15,9 +15,10 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
     @Query(value = "select * from payments where booking_id = ?1 and status <> 'FAILED' for update", nativeQuery = true)
     List<Payment> lockAcceptedByBookingId(Long bookingId);
 
-    /** Prochain message à envoyer ; une autre instance du service saute la ligne déjà prise. */
+    /** Prochain message à envoyer, résultat ou remboursement ; une autre instance du service saute la ligne déjà prise. */
     @Query(value = """
-            select * from payments where published_at is null and message is not null
+            select * from payments where message is not null
+              and (published_at is null or (status = 'REFUNDED' and refund_published_at is null))
             order by id limit 1 for update skip locked
             """, nativeQuery = true)
     Optional<Payment> lockNextUnpublished();

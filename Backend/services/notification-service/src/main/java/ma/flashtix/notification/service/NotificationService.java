@@ -20,7 +20,7 @@ import org.springframework.stereotype.Service;
 import org.thymeleaf.TemplateEngine;
 import org.thymeleaf.context.Context;
 
-/** Construit et envoie les emails : confirmation + billets, échec, expiration, rappel. */
+/** Construit et envoie les emails : confirmation + billets, échec, remboursement, expiration, rappel. */
 @Service
 public class NotificationService {
 
@@ -85,6 +85,23 @@ public class NotificationService {
                     "eventUrl", eventUrl(e.eventId())));
             emailSender.send(e.clientEmail(), "Échec du paiement – commande n° " + bookingId, html, List.of());
         });
+    }
+
+    public void sendRefund(PaymentFailedEvent e) {
+        once(NotificationType.REFUND, e.bookingId(), e.clientEmail(), bookingId -> {
+            String html = render("email/refund", Map.of(
+                    "name", displayName(e.clientName()),
+                    "bookingId", bookingId,
+                    "eventTitle", orDefault(e.eventTitle(), "votre événement"),
+                    "amount", e.amount() == null ? "" : e.amount(),
+                    "currency", orDefault(e.currency(), "MAD"),
+                    "reason", orDefault(e.reason(), "")));
+            emailSender.send(e.clientEmail(), "Remboursement – commande n° " + bookingId, html, List.of());
+        });
+    }
+
+    public boolean isRefunded(Long bookingId) {
+        return bookingId != null && processed.alreadyProcessed(NotificationType.REFUND, bookingId);
     }
 
     public void sendExpiration(HoldExpiredEvent e) {

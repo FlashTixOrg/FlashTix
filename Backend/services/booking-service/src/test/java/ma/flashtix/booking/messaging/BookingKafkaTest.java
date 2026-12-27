@@ -173,6 +173,8 @@ class BookingKafkaTest {
         Booking overdue = saved(LocalDateTime.now().minusMinutes(6));
         Booking fresh = saved(LocalDateTime.now());
         Booking paid = saved(LocalDateTime.now().minusMinutes(6));
+        paid.startPayment("k-paid");
+        repository.save(paid);
         transaction.executeWithoutResult(tx -> repository.recordPayment(paid.getId(), PaymentOutcome.ACCEPTED));
 
         job.expireOverdueBookings();

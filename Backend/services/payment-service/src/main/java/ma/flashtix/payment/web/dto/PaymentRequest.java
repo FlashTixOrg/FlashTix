@@ -10,7 +10,11 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 
-/** Mêmes champs que PaymentGateway.PaymentRequest dans Booking. */
+/**
+ * Mêmes champs que PaymentGateway.PaymentRequest dans Booking.
+ *
+ * @param resultOnly le délai est passé : renvoyer le résultat connu, ou refuser définitivement sans débiter
+ */
 public record PaymentRequest(
         @NotBlank @Size(max = 100) String idempotencyKey,
         @NotNull Long bookingId,
@@ -24,5 +28,6 @@ public record PaymentRequest(
         @Min(1) @Max(4) int quantity,
         List<String> seats,
         String category,
-        @NotNull @PositiveOrZero BigDecimal amount) {
+        @NotNull @PositiveOrZero BigDecimal amount,
+        boolean resultOnly) {
 }

@@ -33,10 +33,19 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
     @Query("""
             select b.id from Booking b
             where b.status = ma.flashtix.booking.domain.BookingStatus.PENDING and b.expiresAt <= :now
-              and (b.paymentOutcome is null or b.paymentOutcome <> ma.flashtix.booking.domain.PaymentOutcome.ACCEPTED)
+              and b.paymentKey is null
             order by b.expiresAt
             """)
     List<Long> findOverdueIds(LocalDateTime now, Limit limit);
+
+    /** Délai dépassé, paiement commencé, mais Payment n'a pas répondu : on ignore si le client a été débité. */
+    @Query("""
+            select b.id from Booking b
+            where b.status = ma.flashtix.booking.domain.BookingStatus.PENDING and b.expiresAt <= :now
+              and b.paymentKey is not null and b.paymentOutcome is null
+            order by b.expiresAt
+            """)
+    List<Long> findUnansweredIds(LocalDateTime now, Limit limit);
 
     /**
      * Mise à jour directe : la session de la requête peut contenir une copie périmée de la commande
@@ -67,14 +76,15 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
     @Query("update versioned Booking b set b.refund = ma.flashtix.booking.domain.RefundStatus.DONE where b.id = :id")
     void markRefunded(Long id);
 
-    /** Billets déjà payés ou encore réservés par ce client pour cet événement. */
+    /** Billets déjà payés, encore réservés ou en cours de paiement par ce client pour cet événement. */
     @Query("""
             select coalesce(sum(b.quantity), 0) from Booking b
             where b.clientId = :clientId and b.eventId = :eventId
               and (b.status = ma.flashtix.booking.domain.BookingStatus.CONFIRMED
                    or (b.status = ma.flashtix.booking.domain.BookingStatus.PENDING
                        and (b.expiresAt > :now
-                            or b.paymentOutcome = ma.flashtix.booking.domain.PaymentOutcome.ACCEPTED)))
+                            or (b.paymentKey is not null and (b.paymentOutcome is null
+                                or b.paymentOutcome = ma.flashtix.booking.domain.PaymentOutcome.ACCEPTED)))))
             """)
     long countActiveTickets(String clientId, Long eventId, LocalDateTime now);
 }

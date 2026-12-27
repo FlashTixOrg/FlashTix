@@ -115,6 +115,36 @@ class InventoryHoldTest {
         assertThat(redis.opsForValue().get(key("A12"))).isEqualTo(Long.toString(second));
     }
 
+    private int keepForPayment(long booking) throws Exception {
+        return api.perform(put("/internal/inventory/holds/{id}/payment", booking)
+                .with(jwt().jwt(j -> j.claim("azp", "booking-service"))))
+                .andReturn().getResponse().getStatus();
+    }
+
+    @Test
+    void seatsStayHeldWhilePaymentIsPending() throws Exception {
+        assertThat(hold(first, 2, "[]")).isEqualTo(204);
+        assertThat(keepForPayment(first)).isEqualTo(204);
+        assertThat(keepForPayment(first)).isEqualTo(204);
+        assertThat(db.queryForObject("select expires_at > now() + interval '23 hours' from inventory_holds where booking_id=?",
+                Boolean.class, first)).isTrue();
+        assertThat(redis.getExpire(key("A12"), java.util.concurrent.TimeUnit.HOURS)).isGreaterThanOrEqualTo(23);
+        assertThat(hold(second, 1, "[]")).isEqualTo(409);
+        assertThat(release(first)).isEqualTo(204);
+        assertThat(keepForPayment(first)).isEqualTo(409);
+        assertThat(hold(second, 1, "[]")).isEqualTo(204);
+    }
+
+    @Test
+    void paymentCannotStartOnceSeatsAreLostButMayBeRepeatedAfterTheSale() throws Exception {
+        assertThat(keepForPayment(first)).isEqualTo(409);
+        assertThat(hold(first, 2, "[]")).isEqualTo(204);
+        db.update("update inventory_holds set expires_at = now() - interval '1 second' where booking_id=?", first);
+        assertThat(keepForPayment(first)).isEqualTo(409);
+        db.update("update inventory_holds set released = true, outcome = 'SOLD' where booking_id=?", first);
+        assertThat(keepForPayment(first)).isEqualTo(204);
+    }
+
     @Test
     void rejectsInvalidSoldAndUnknownSeats() throws Exception {
         assertThat(hold(first, 5, "[]")).isEqualTo(400);

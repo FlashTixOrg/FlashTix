@@ -34,6 +34,18 @@ class FeignInventoryGateway implements InventoryGateway {
     }
 
     @Override
+    public boolean keepForPayment(Long bookingId) {
+        try {
+            inventory.keepForPayment(bookingId);
+            return true;
+        } catch (FeignException.Conflict e) {
+            return false;
+        } catch (RuntimeException e) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Paiement indisponible, réessayez", e);
+        }
+    }
+
+    @Override
     public void release(Long bookingId) {
         inventory.release(bookingId);
     }

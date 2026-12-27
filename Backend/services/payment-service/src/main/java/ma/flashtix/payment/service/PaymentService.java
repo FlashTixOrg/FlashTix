@@ -58,8 +58,7 @@ public class PaymentService {
                         request.amount(), now);
                 // La clé est écrite AVANT le débit : un second appel simultané attend ici, puis échoue
                 payments.saveAndFlush(payment);
-                payment.settle(cancelledEvents.existsById(request.eventId())
-                        ? "Événement annulé" : bank.charge());
+                payment.settle(refusal(request));
                 payment.prepareMessage(message(payment, request));
                 return PaymentResponse.of(payment);
             });
@@ -68,6 +67,14 @@ public class PaymentService {
                     .map(known -> replay(known, request))
                     .orElseThrow(() -> e);
         }
+    }
+
+    /** @return motif du refus, null si le client est débité */
+    private String refusal(PaymentRequest request) {
+        if (request.resultOnly()) {
+            return "Délai de paiement dépassé";
+        }
+        return cancelledEvents.existsById(request.eventId()) ? "Événement annulé" : bank.charge();
     }
 
     private static PaymentResponse replay(Payment known, PaymentRequest request) {
@@ -114,7 +121,7 @@ public class PaymentService {
                         r.clientName(), r.eventId(), r.eventTitle(), r.eventDate(), r.eventCity(), r.amount(),
                         CURRENCY, r.quantity(), tickets(r))
                 : new PaymentFailedEvent(r.bookingId(), r.clientId(), r.clientEmail(), r.clientName(), r.eventId(),
-                        r.eventTitle(), r.amount(), CURRENCY, payment.getFailureReason());
+                        r.eventTitle(), r.amount(), CURRENCY, payment.getFailureReason(), false);
         try {
             return json.writeValueAsString(event);
         } catch (JsonProcessingException e) {

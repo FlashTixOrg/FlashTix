@@ -88,6 +88,7 @@ class PaymentTest {
         ArgumentCaptor<Object> sent = ArgumentCaptor.forClass(Object.class);
         verify(kafka).send(eq("payment.failed"), eq("101"), sent.capture());
         assertThat(((PaymentFailedEvent) sent.getValue()).reason()).isEqualTo("Carte refusée");
+        assertThat(((PaymentFailedEvent) sent.getValue()).refunded()).isFalse();
     }
 
     @Test
@@ -165,6 +166,40 @@ class PaymentTest {
         assertThat(payments.findByIdempotencyKey("k2").orElseThrow().getStatus()).isEqualTo(PaymentStatus.SUCCEEDED);
         pay("k3", 103, 7).andExpect(jsonPath("$.reason").value("Événement annulé"));
         verify(bank, times(2)).charge();
+    }
+
+    private ResultActions resultOnly(String key, long bookingId) throws Exception {
+        return api.perform(post("/internal/payments").with(service("booking-service")).contentType("application/json")
+                .content(body(key, bookingId, 7).replace("\"amount\":600", "\"amount\":600,\"resultOnly\":true")));
+    }
+
+    @Test
+    void afterTheDeadlineTheResultIsReturnedButNothingIsCharged() throws Exception {
+        pay("k1", 101, 7);
+        resultOnly("k1", 101).andExpect(jsonPath("$.outcome").value("ACCEPTED"));
+
+        resultOnly("k2", 102).andExpect(jsonPath("$.outcome").value("REFUSED"))
+                .andExpect(jsonPath("$.reason").value("Délai de paiement dépassé"));
+        // L'appel d'origine, resté bloqué sur le réseau, arrive après coup
+        pay("k2", 102, 7).andExpect(jsonPath("$.outcome").value("REFUSED"));
+        verify(bank, times(1)).charge();
+    }
+
+    @Test
+    void clientIsToldOnceAboutARefund() throws Exception {
+        pay("k1", 101, 7);
+        pay("k2", 102, 8);
+        while (publisher.publishNext()) { }
+        api.perform(put("/internal/payments/events/7/cancellation").with(service("catalog-service")));
+        api.perform(put("/internal/payments/bookings/102/refund").with(service("booking-service")));
+        while (publisher.publishNext()) { }
+
+        ArgumentCaptor<Object> sent = ArgumentCaptor.forClass(Object.class);
+        verify(kafka, times(2)).send(eq("payment.failed"), anyString(), sent.capture());
+        assertThat(sent.getAllValues()).map(e -> (PaymentFailedEvent) e).allMatch(PaymentFailedEvent::refunded)
+                .extracting(e -> e.bookingId() + " " + e.clientEmail() + " " + e.amount() + " " + e.reason())
+                .containsExactly("101 sara@example.com 600 Événement annulé",
+                        "102 sara@example.com 600 Paiement reçu après la fermeture de la commande");
     }
 
     @Test

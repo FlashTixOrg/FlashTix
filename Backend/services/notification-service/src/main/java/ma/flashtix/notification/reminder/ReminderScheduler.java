@@ -42,6 +42,13 @@ public class ReminderScheduler {
         }
     }
 
+    /** Commande remboursée. Sans effet s'il n'y a pas de rappel. */
+    public void cancel(Long bookingId) {
+        if (bookingId != null) {
+            store.remove(bookingId);
+        }
+    }
+
     @Scheduled(initialDelayString = "${notification.reminder-interval:PT1M}",
             fixedDelayString = "${notification.reminder-interval:PT1M}")
     public void sendDue() {

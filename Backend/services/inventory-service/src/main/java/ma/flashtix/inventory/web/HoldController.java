@@ -23,6 +23,12 @@ public class HoldController {
                 request.seats() == null ? List.of() : request.seats(), request.clientEmail(), request.category());
     }
 
+    @PutMapping("/{bookingId}/payment")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void keepForPayment(@PathVariable long bookingId) {
+        inventory.keepForPayment(bookingId);
+    }
+
     @DeleteMapping("/{bookingId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void release(@PathVariable long bookingId) {

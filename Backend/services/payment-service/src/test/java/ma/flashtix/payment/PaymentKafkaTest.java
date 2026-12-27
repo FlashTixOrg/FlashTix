@@ -40,7 +40,7 @@ class PaymentKafkaTest {
     @Test
     void jobPublishesTheResult() throws Exception {
         service.pay(new PaymentRequest("k-kafka", 501L, "c1", "sara@example.com", "Sara", 7L, "Concert",
-                LocalDateTime.of(2030, 6, 20, 20, 0), "Tanger", 1, List.of(), "Carré VIP", new BigDecimal("150.00")));
+                LocalDateTime.of(2030, 6, 20, 20, 0), "Tanger", 1, List.of(), "Carré VIP", new BigDecimal("150.00"), false));
 
         Map<String, Object> props = KafkaTestUtils.consumerProps("test", "true", broker);
         try (Consumer<String, String> consumer = new DefaultKafkaConsumerFactory<>(props, new StringDeserializer(),

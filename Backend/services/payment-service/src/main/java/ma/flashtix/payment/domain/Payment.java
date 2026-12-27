@@ -25,7 +25,8 @@ import java.time.LocalDateTime;
         indexes = {
         @Index(columnList = "bookingId"),
         @Index(columnList = "eventId,status"),
-        @Index(columnList = "publishedAt")
+        @Index(columnList = "publishedAt"),
+        @Index(columnList = "status,refundPublishedAt")
 })
 public class Payment {
 
@@ -55,6 +56,8 @@ public class Payment {
     @Column(length = 8000)
     private String message;
     private LocalDateTime publishedAt;
+    /** Le client a été prévenu du remboursement. */
+    private LocalDateTime refundPublishedAt;
 
     protected Payment() {
     }
@@ -79,6 +82,10 @@ public class Payment {
 
     public void markPublished(LocalDateTime now) {
         this.publishedAt = now;
+    }
+
+    public void markRefundPublished(LocalDateTime now) {
+        this.refundPublishedAt = now;
     }
 
     /** @return false si le paiement avait été refusé : il n'y a rien à rembourser */
