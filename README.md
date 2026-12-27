@@ -240,6 +240,11 @@ Puis ouvrez [http://localhost:9000](http://localhost:9000). Pour l'arrêter : `d
 | Payment | OpenFeign, circuit breaker, retry et délai maximum | jeton de service | 503 « Paiement indisponible, réessayez » ; la commande reste payable jusqu'à son échéance |
 
 **Ventes ouvertes** : Booking refuse (409) tant que Catalog n'annonce pas `VENTES_OUVERTES`. Un événement `COMPLET` est transmis à Inventory, qui sait si une place vient d'être libérée.
+**Catégories** : `POST /api/bookings` accepte `category`, le `code` d'une entrée de `ticketCategories`. Il est obligatoire dès que l'événement a plusieurs catégories, même au même prix. Le prix vient toujours de Catalog.
+**Remboursements** : le champ `refund` d'une commande vaut `null`, `REQUESTED` ou `DONE`.
+*   Événement annulé : Catalog appelle `PUT /internal/bookings/events/{eventId}/cancellation` après Payment ; les commandes payées passent à `CANCELLED` avec `refund: DONE`.
+*   Paiement arrivé après la fermeture de la commande : elle garde son statut, et Booking demande le remboursement à Payment, toutes les 15 s jusqu'à ce qu'il réponde.
+
 Le retry sur Payment ne débite pas deux fois : la même clé d'idempotence est renvoyée. Réglages dans `config-repo/booking-service.yml`.
 Le client Keycloak `booking-service` a pour secret `booking-secret`, ou la variable d'environnement `BOOKING_CLIENT_SECRET` (`catalog-secret` et `CATALOG_CLIENT_SECRET` pour `catalog-service`).
 
@@ -262,10 +267,10 @@ Le client Keycloak `booking-service` a pour secret `booking-secret`, ou la varia
 **Cycle de vie** : `BROUILLON` → `EN_ATTENTE` → `PUBLIE` → `VENTES_OUVERTES` ⇄ `COMPLET` → `TERMINE`, avec `SUSPENDU` et `ANNULE` décidés par l'administrateur.
 *   **Validation** : Catalog crée d'abord le stock dans Inventory. Si Inventory ne répond pas, l'événement reste `EN_ATTENTE`.
 *   **Automatique** : ouverture à `salesOpenAt` (vérifiée toutes les 10 s), places restantes lues chez Inventory toutes les 30 s, `TERMINE` 4 h après le début.
-*   **Annulation** : Catalog demande les remboursements à Payment, et réessaie chaque minute si Payment ne répond pas.
+*   **Annulation** : Catalog demande les remboursements à Payment, puis prévient Booking. Il réessaie chaque minute si l'un des deux ne répond pas.
 *   **Cache** : les recherches restent 60 s dans Redis. Si Redis est arrêté, le catalogue lit PostgreSQL.
 
-⚠️ `price` est le prix unique de l'événement. Il vaut `null` si les catégories ont des prix différents : Booking ne gère pas encore le choix d'une catégorie et refuse alors la réservation.
+⚠️ `price` est le prix unique de l'événement. Il vaut `null` si les catégories ont des prix différents : le client choisit alors sa catégorie à la réservation.
 
 ---
 

@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
+import ma.flashtix.catalog.client.BookingClient;
 import ma.flashtix.catalog.client.InventoryClient;
 import ma.flashtix.catalog.client.InventoryClient.StockCategory;
 import ma.flashtix.catalog.client.PaymentClient;
@@ -40,15 +41,17 @@ public class EventService {
     private final OrganizerRepository organizers;
     private final InventoryClient inventory;
     private final PaymentClient payment;
+    private final BookingClient booking;
     private final EventSearch search;
     private final TransactionTemplate transaction;
 
     public EventService(EventRepository events, OrganizerRepository organizers, InventoryClient inventory,
-                        PaymentClient payment, EventSearch search, TransactionTemplate transaction) {
+                        PaymentClient payment, BookingClient booking, EventSearch search, TransactionTemplate transaction) {
         this.events = events;
         this.organizers = organizers;
         this.inventory = inventory;
         this.payment = payment;
+        this.booking = booking;
         this.search = search;
         this.transaction = transaction;
     }
@@ -122,7 +125,7 @@ public class EventService {
         return change(id, e -> e.resume(LocalDateTime.now()), "Cet événement n'est pas suspendu");
     }
 
-    /** Les remboursements partent tout de suite ; si Payment ne répond pas, EventJobs réessaie. */
+    /** Les remboursements partent tout de suite ; si Payment ou Booking ne répond pas, EventJobs réessaie. */
     public EventDetail cancel(Long id) {
         EventDetail cancelled = change(id, Event::cancel, "Seul un événement publié ou suspendu peut être annulé");
         try {
@@ -133,9 +136,13 @@ public class EventService {
         return cancelled;
     }
 
-    /** Hors transaction pendant l'appel réseau. Le répéter est sans effet côté Payment. */
+    /**
+     * Hors transaction pendant les appels réseau ; les répéter est sans effet. Payment d'abord : Booking
+     * affiche les commandes comme remboursées dès qu'il est prévenu.
+     */
     void requestRefunds(Long id) {
         payment.cancelEvent(id);
+        booking.cancelEvent(id);
         transaction.executeWithoutResult(tx -> events.lockById(id).ifPresent(Event::refundsDone));
     }
 

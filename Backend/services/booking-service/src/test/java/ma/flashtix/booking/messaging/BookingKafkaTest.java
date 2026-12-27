@@ -5,6 +5,8 @@ import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -19,8 +21,10 @@ import ma.flashtix.booking.domain.BookingRepository;
 import ma.flashtix.booking.domain.BookingStatus;
 import ma.flashtix.booking.domain.EventSnapshot;
 import ma.flashtix.booking.domain.PaymentOutcome;
+import ma.flashtix.booking.domain.RefundStatus;
 import ma.flashtix.booking.messaging.event.HoldExpiredEvent;
 import ma.flashtix.booking.service.BookingExpiryJob;
+import ma.flashtix.booking.service.RefundService;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.common.serialization.StringDeserializer;
@@ -51,6 +55,7 @@ class BookingKafkaTest {
 
     @Autowired private BookingRepository repository;
     @Autowired private BookingExpiryJob job;
+    @Autowired private RefundService refunds;
     @Autowired private TransactionTemplate transaction;
     @Autowired private EmbeddedKafkaBroker broker;
     @SpyBean private HoldExpiredPublisher publisher;
@@ -71,6 +76,10 @@ class BookingKafkaTest {
 
     private BookingStatus status(Booking b) {
         return repository.findById(b.getId()).orElseThrow().getStatus();
+    }
+
+    private RefundStatus refund(Booking b) {
+        return repository.findById(b.getId()).orElseThrow().getRefund();
     }
 
     private void waitFor(Booking b, BookingStatus expected) {
@@ -140,6 +149,23 @@ class BookingKafkaTest {
 
         waitFor(next, BookingStatus.CONFIRMED);
         assertThat(status(expired)).isEqualTo(BookingStatus.EXPIRED);
+
+        // Payment en panne : la demande reste enregistrée, puis elle est refaite
+        doThrow(new IllegalStateException("Payment arrêté")).doNothing().when(payment).refund(expired.getId());
+        refunds.run();
+        assertThat(refund(expired)).isEqualTo(RefundStatus.REQUESTED);
+        refunds.run();
+        refunds.run();
+        assertThat(refund(expired)).isEqualTo(RefundStatus.DONE);
+        verify(payment, times(2)).refund(expired.getId());
+
+        // Message reçu une seconde fois : pas de nouveau remboursement
+        Booking last = saved(LocalDateTime.now());
+        send("payment.succeeded", message(expired));
+        send("payment.succeeded", message(last));
+        waitFor(last, BookingStatus.CONFIRMED);
+        assertThat(refund(expired)).isEqualTo(RefundStatus.DONE);
+        assertThat(refund(next)).isNull();
     }
 
     @Test

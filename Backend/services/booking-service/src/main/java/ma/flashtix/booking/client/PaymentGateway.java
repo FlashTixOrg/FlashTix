@@ -16,8 +16,17 @@ public interface PaymentGateway {
      */
     PaymentOutcome pay(PaymentRequest request);
 
+    /**
+     * Rembourse une commande payée. Le répéter est sans effet.
+     *
+     * @throws RuntimeException si le remboursement n'est pas confirmé
+     */
+    void refund(Long bookingId);
+
+    /** @param category nom affiché sur le billet, ou null */
     record PaymentRequest(String idempotencyKey, Long bookingId, String clientId, String clientEmail,
                           String clientName, Long eventId, String eventTitle, LocalDateTime eventDate,
-                          String eventCity, int quantity, List<String> seats, BigDecimal amount) {
+                          String eventCity, int quantity, List<String> seats, String category,
+                          BigDecimal amount) {
     }
 }

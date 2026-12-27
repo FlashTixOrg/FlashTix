@@ -46,7 +46,7 @@ import org.springframework.web.server.ResponseStatusException;
         "spring.config.import=file:../../config-repo/application.yml,file:../../config-repo/booking-service.yml",
         "spring.datasource.url=jdbc:h2:mem:feign", "spring.datasource.username=sa", "spring.datasource.password=",
         "spring.datasource.driver-class-name=org.h2.Driver", "spring.jpa.hibernate.ddl-auto=create-drop",
-        "eureka.client.enabled=false", "spring.kafka.listener.auto-startup=false", "booking.expiry-interval=PT1H",
+        "eureka.client.enabled=false", "spring.kafka.listener.auto-startup=false", "booking.expiry-interval=PT1H", "booking.refund-interval=PT1H",
         "spring.cloud.openfeign.client.config.default.read-timeout=500",
         "resilience4j.retry.instances.payment.waitDuration=10ms"
 })
@@ -117,19 +117,19 @@ class FeignGatewaysTest {
     @Test
     void inventoryReceivesTheServiceToken() throws Exception {
         reply(204, "");
-        assertThat(inventory.hold(101L, 7L, 2, List.of("A12", "A13"))).isTrue();
+        assertThat(inventory.hold(101L, 7L, 2, List.of("A12", "A13"), "FOSSE")).isTrue();
         Call hold = CALLS.get(0);
         assertThat(hold.method() + " " + hold.uri()).isEqualTo("PUT /internal/inventory/holds/101");
         assertThat(hold.authorization()).isEqualTo("Bearer jeton-de-service");
         assertThat(json.readTree(hold.body()))
-                .isEqualTo(json.readTree("{\"eventId\":7,\"quantity\":2,\"seats\":[\"A12\",\"A13\"]}"));
+                .isEqualTo(json.readTree("{\"eventId\":7,\"quantity\":2,\"seats\":[\"A12\",\"A13\"],\"category\":\"FOSSE\"}"));
 
         reply(409, "");
-        assertThat(inventory.hold(101L, 7L, 1, List.of())).isFalse();
+        assertThat(inventory.hold(101L, 7L, 1, List.of(), null)).isFalse();
         reply(400, "");
-        assertStatus(HttpStatus.BAD_REQUEST, () -> inventory.hold(101L, 7L, 1, List.of()));
+        assertStatus(HttpStatus.BAD_REQUEST, () -> inventory.hold(101L, 7L, 1, List.of(), null));
         reply(503, "");
-        assertStatus(HttpStatus.SERVICE_UNAVAILABLE, () -> inventory.hold(101L, 7L, 1, List.of()));
+        assertStatus(HttpStatus.SERVICE_UNAVAILABLE, () -> inventory.hold(101L, 7L, 1, List.of(), null));
 
         reply(204, "");
         inventory.release(101L);
@@ -185,7 +185,7 @@ class FeignGatewaysTest {
 
     private static PaymentRequest request() {
         return new PaymentRequest("k1", 101L, "sara", "sara@test.com", "Sara", 7L, "Concert",
-                LocalDateTime.of(2030, 6, 20, 20, 0), "Tanger", 2, List.of(), new BigDecimal("300.00"));
+                LocalDateTime.of(2030, 6, 20, 20, 0), "Tanger", 2, List.of(), "Fosse", new BigDecimal("300.00"));
     }
 
     private static void assertStatus(HttpStatus expected, Runnable call) {
@@ -236,5 +236,16 @@ class FeignGatewaysTest {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    @Test
+    void refundCallsPaymentAndReportsFailures() {
+        reply(200, "{\"paymentId\":1,\"outcome\":\"ACCEPTED\",\"status\":\"REFUNDED\"}");
+        payment.refund(101L);
+        assertThat(CALLS.get(0)).isEqualTo(new Call("PUT", "/internal/payments/bookings/101/refund",
+                "Bearer jeton-de-service", ""));
+        reply(503, "");
+        assertThatThrownBy(() -> payment.refund(101L)).isInstanceOf(RuntimeException.class);
+        assertThat(CALLS).hasSize(2);
     }
 }

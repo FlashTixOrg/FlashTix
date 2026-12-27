@@ -47,6 +47,8 @@ spring:
 booking:
   # Fréquence du job qui expire les commandes non payées (format ISO-8601)
   expiry-interval: PT15S
+  # Fréquence des remboursements en attente (commandes payées trop tard, événements annulés)
+  refund-interval: PT15S
   # Un billet reste utilisable jusqu'à 4 h après le début de l'événement
   # (le catalogue ne donne pas d'heure de fin)
   ticket-validity: 4h

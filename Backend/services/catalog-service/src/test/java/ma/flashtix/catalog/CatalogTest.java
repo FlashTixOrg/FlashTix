@@ -24,6 +24,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import ma.flashtix.catalog.client.BookingClient;
 import ma.flashtix.catalog.client.InventoryClient;
 import ma.flashtix.catalog.client.InventoryClient.StockCategory;
 import ma.flashtix.catalog.client.PaymentClient;
@@ -66,6 +67,7 @@ class CatalogTest {
     @Autowired JdbcTemplate db;
     @MockBean InventoryClient inventory;
     @MockBean PaymentClient payment;
+    @MockBean BookingClient booking;
 
     @BeforeEach
     void setUp() throws Exception {
@@ -222,15 +224,19 @@ class CatalogTest {
     }
 
     @Test
-    void cancelledEventIsRefundedEvenIfPaymentWasDown() throws Exception {
+    void cancelledEventIsRefundedEvenIfPaymentThenBookingWereDown() throws Exception {
         long id = published("Concert", "Tanger", TWO_PRICES);
         doThrow(new ResourceAccessException("Payment arrêté")).when(payment).cancelEvent(id);
         call(post("/api/events/" + id + "/cancel"), ADMIN, null).andExpect(jsonPath("$.status").value("ANNULE"));
         jobs.retryRefunds();
+        verify(booking, never()).cancelEvent(id); // jamais « remboursée » avant que Payment ait répondu
         doNothing().when(payment).cancelEvent(id);
+        doThrow(new ResourceAccessException("Booking arrêté")).doNothing().when(booking).cancelEvent(id);
         jobs.retryRefunds();
         jobs.retryRefunds();
-        verify(payment, times(3)).cancelEvent(id);
+        jobs.retryRefunds();
+        verify(payment, times(4)).cancelEvent(id);
+        verify(booking, times(2)).cancelEvent(id);
         call(post("/api/events/" + id + "/cancel"), ADMIN, null).andExpect(status().isConflict());
     }
 

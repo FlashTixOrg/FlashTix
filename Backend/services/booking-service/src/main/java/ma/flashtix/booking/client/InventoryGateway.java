@@ -8,10 +8,11 @@ public interface InventoryGateway {
     /**
      * Verrouille les places pendant 5 minutes, tout ou rien.
      *
-     * @param seats places numérotées, ou liste vide en admission générale
+     * @param seats    places numérotées, ou liste vide en admission générale
+     * @param category code de la catégorie de billets, ou null
      * @return false si au moins une place est déjà prise
      */
-    boolean hold(Long bookingId, Long eventId, int quantity, List<String> seats);
+    boolean hold(Long bookingId, Long eventId, int quantity, List<String> seats, String category);
 
     /** Libère les places d'une commande. Sans effet si rien n'est verrouillé. */
     void release(Long bookingId);

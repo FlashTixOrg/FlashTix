@@ -29,4 +29,11 @@ class FeignPaymentGateway implements PaymentGateway {
         }
         return outcome;
     }
+
+    /** Sans retry : RefundService redemande lui-même le remboursement. */
+    @Override
+    @CircuitBreaker(name = "payment")
+    public void refund(Long bookingId) {
+        payment.refund(bookingId);
+    }
 }

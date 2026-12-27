@@ -63,7 +63,7 @@ class BookingApiTest {
         when(catalog.getEvent(7L)).thenReturn(Map.of("id", 7, "title", "Concert", "price", 150.5,
                 "eventDate", "2030-06-01T18:00:00", "city", "Tanger", "status", "VENTES_OUVERTES"));
         when(waitingRoom.isAdmitted(any(), anyLong())).thenReturn(true);
-        when(inventory.hold(anyLong(), anyLong(), anyInt(), any())).thenReturn(true);
+        when(inventory.hold(anyLong(), anyLong(), anyInt(), any(), any())).thenReturn(true);
     }
 
     private static RequestPostProcessor user(String sub, String role) {
@@ -97,7 +97,7 @@ class BookingApiTest {
         Booking b = repository.findAll().get(0);
         assertThat(b.getClientId()).isEqualTo("sara");
         assertThat(b.getClientEmail()).isEqualTo("sara@test.com");
-        verify(inventory).hold(b.getId(), 7L, 2, List.of("A12", "A13"));
+        verify(inventory).hold(b.getId(), 7L, 2, List.of("A12", "A13"), null);
     }
 
     @Test
@@ -113,7 +113,7 @@ class BookingApiTest {
         create("sara", "{\"quantity\":1}").andExpect(status().isBadRequest());
         create("sara", "{\"eventId\":7,\"quantity\":2,\"seats\":[\"A12\"]}").andExpect(status().isBadRequest());
         assertThat(repository.count()).isZero();
-        verify(inventory, never()).hold(anyLong(), anyLong(), anyInt(), any());
+        verify(inventory, never()).hold(anyLong(), anyLong(), anyInt(), any(), any());
     }
 
     @Test
@@ -158,7 +158,7 @@ class BookingApiTest {
                 "eventDate", LocalDateTime.now().minusHours(5).toString()));
         create("sara", "{\"eventId\":9,\"quantity\":1}").andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail").value("Cet événement est terminé"));
-        verify(inventory, never()).hold(anyLong(), anyLong(), anyInt(), any());
+        verify(inventory, never()).hold(anyLong(), anyLong(), anyInt(), any(), any());
 
         when(catalog.getEvent(9L)).thenReturn(Map.of("title", "Match", "price", 100, "status", "VENTES_OUVERTES"));
         create("sara", "{\"eventId\":9,\"quantity\":1}").andExpect(status().isCreated());
@@ -186,7 +186,7 @@ class BookingApiTest {
 
     @Test
     void savesNothingWhenSeatIsTakenTokenIsRefusedOrCatalogIsDown() throws Exception {
-        when(inventory.hold(anyLong(), anyLong(), anyInt(), any())).thenReturn(false);
+        when(inventory.hold(anyLong(), anyLong(), anyInt(), any(), any())).thenReturn(false);
         create("sara", "{\"eventId\":7,\"quantity\":1,\"seats\":[\"A12\"]}").andExpect(status().isConflict());
 
         when(waitingRoom.isAdmitted(eq("bad"), anyLong())).thenReturn(false);
@@ -250,13 +250,47 @@ class BookingApiTest {
         create("sara", body).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail").value("Les ventes ne sont pas ouvertes"));
         verify(waitingRoom, never()).isAdmitted(any(), anyLong());
-        verify(inventory, never()).hold(anyLong(), anyLong(), anyInt(), any());
+        verify(inventory, never()).hold(anyLong(), anyLong(), anyInt(), any(), any());
         assertThat(repository.count()).isZero();
 
         // Complet selon Catalog : Inventory décide, une place vient peut-être d'être libérée
         when(catalog.getEvent(7L)).thenReturn(Map.of("id", 7, "title", "Concert", "price", 150.5, "status", "COMPLET"));
         create("sara", body).andExpect(status().isCreated());
-        when(inventory.hold(anyLong(), anyLong(), anyInt(), any())).thenReturn(false);
+        when(inventory.hold(anyLong(), anyLong(), anyInt(), any(), any())).thenReturn(false);
         create("ali", body).andExpect(status().isConflict());
+    }
+
+    private static Map<String, Object> ticket(String code, String name, Object price) {
+        return Map.of("code", code, "name", name, "price", price, "capacity", 100);
+    }
+
+    private void eventWith(List<Map<String, Object>> tickets) {
+        when(catalog.getEvent(7L)).thenReturn(Map.of("id", 7, "title", "Concert", "status", "VENTES_OUVERTES",
+                "ticketCategories", tickets)); // pas de "price" : les catégories ont des prix différents
+    }
+
+    @Test
+    void chosenCategorySetsThePriceAndTheSeatsToHold() throws Exception {
+        eventWith(List.of(ticket("FOSSE", "Fosse", 150.5), ticket("VIP", "Carré VIP", 600)));
+        create("sara", "{\"eventId\":7,\"quantity\":2,\"category\":\"VIP\",\"totalAmount\":1}")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.totalAmount").value(1200))
+                .andExpect(jsonPath("$.category").value("VIP"))
+                .andExpect(jsonPath("$.categoryName").value("Carré VIP"));
+        verify(inventory).hold(repository.findAll().get(0).getId(), 7L, 2, List.of(), "VIP");
+    }
+
+    @Test
+    void categoryIsRequiredOnlyWhenThereIsAChoice() throws Exception {
+        eventWith(List.of(ticket("FOSSE", "Fosse", 150), ticket("VIP", "Carré VIP", 600)));
+        create("sara", "{\"eventId\":7,\"quantity\":1}").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Choisissez une catégorie de billets"));
+        create("sara", "{\"eventId\":7,\"quantity\":1,\"category\":\"LOGE\"}").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Catégorie de billets inconnue"));
+        assertThat(repository.count()).isZero();
+
+        eventWith(List.of(ticket("GA", "Unique", 100)));
+        create("sara", "{\"eventId\":7,\"quantity\":1}").andExpect(status().isCreated())
+                .andExpect(jsonPath("$.category").value("GA"));
     }
 }

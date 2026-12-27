@@ -26,4 +26,5 @@ eureka:
   client:
     enabled: false
 booking:
-  expiry-interval: PT1H # les tests lancent le job eux-mêmes
+  expiry-interval: PT1H # les tests lancent les jobs eux-mêmes
+  refund-interval: PT1H

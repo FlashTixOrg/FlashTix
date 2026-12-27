@@ -128,7 +128,7 @@ public class PaymentService {
         BigDecimal price = r.amount().divide(BigDecimal.valueOf(r.quantity()), 2, RoundingMode.HALF_UP);
         return IntStream.range(0, r.quantity())
                 .mapToObj(i -> new TicketInfo(r.bookingId() + "-" + (i + 1),
-                        i < seats.size() ? seats.get(i) : null, null, price))
+                        i < seats.size() ? seats.get(i) : null, r.category(), price))
                 .toList();
     }
 }
