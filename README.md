@@ -230,6 +230,20 @@ Puis ouvrez [http://localhost:9000](http://localhost:9000). Pour l'arrêter : `d
 
 ---
 
+## 🧾 8 sexies. Booking Service : appels aux autres services
+
+| Service | Moyen | Jeton envoyé | En cas de panne |
+| :--- | :--- | :--- | :--- |
+| Catalog | WebClient, circuit breaker et retry | aucun (public) | 503 |
+| Waiting-room | OpenFeign | celui du client | 503. Appelé seulement pour les ventes flash. |
+| Inventory | OpenFeign | jeton de service | 503 ; un verrou déjà posé expire au bout de 5 minutes |
+| Payment | OpenFeign, circuit breaker, retry et délai maximum | jeton de service | 503 « Paiement indisponible, réessayez » ; la commande reste payable jusqu'à son échéance |
+
+Le retry sur Payment ne débite pas deux fois : la même clé d'idempotence est renvoyée. Réglages dans `config-repo/booking-service.yml`.
+Le client Keycloak `booking-service` a pour secret `booking-secret`, ou la variable d'environnement `BOOKING_CLIENT_SECRET` (`catalog-secret` et `CATALOG_CLIENT_SECRET` pour `catalog-service`).
+
+---
+
 ## 🎫 8 quinquies. Catalog Service
 
 | Méthode | Route | Rôle Keycloak | Effet |
