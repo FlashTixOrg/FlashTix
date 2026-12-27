@@ -25,11 +25,26 @@ spring:
       resourceserver:
         jwt:
           issuer-uri: http://localhost:8180/realms/flashtix
+      # Jeton de service pour appeler Inventory et Payment
+      client:
+        registration:
+          booking-service:
+            provider: keycloak
+            client-id: booking-service
+            client-secret: ${BOOKING_CLIENT_SECRET:booking-secret}
+            authorization-grant-type: client_credentials
+        provider:
+          keycloak:
+            token-uri: http://localhost:8180/realms/flashtix/protocol/openid-connect/token
+  cloud:
+    openfeign:
+      client:
+        config:
+          default:
+            connect-timeout: 2000
+            read-timeout: 5000 # au-delà, le service est considéré en panne
 
-# Bouchons de Waiting-room, Inventory et Payment (acceptent tout) : à passer à false
-# quand les vrais clients OpenFeign existeront.
 booking:
-  stubs-enabled: true
   # Fréquence du job qui expire les commandes non payées (format ISO-8601)
   expiry-interval: PT15S
   # Un billet reste utilisable jusqu'à 4 h après le début de l'événement
@@ -47,6 +62,12 @@ resilience4j:
       catalog:
         maxAttempts: 3
         waitDuration: 500ms
+      payment:
+        maxAttempts: 2 # sans risque de double débit grâce à la clé d'idempotence
+        waitDuration: 500ms
+        ignoreExceptions: # inutile de réessayer : circuit ouvert, ou requête refusée (4xx)
+          - io.github.resilience4j.circuitbreaker.CallNotPermittedException
+          - feign.FeignException$FeignClientException
   circuitbreaker:
     instances:
       catalog:
@@ -54,6 +75,13 @@ resilience4j:
         minimumNumberOfCalls: 3
         failureRateThreshold: 50
         waitDurationInOpenState: 10s
+      payment:
+        slidingWindowSize: 10
+        minimumNumberOfCalls: 5
+        failureRateThreshold: 50
+        waitDurationInOpenState: 10s
+        ignoreExceptions:
+          - feign.FeignException$FeignClientException
 
 # --- AJOUTE CES LIGNES ---
 management:

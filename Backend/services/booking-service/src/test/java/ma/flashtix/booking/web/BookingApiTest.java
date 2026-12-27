@@ -228,4 +228,14 @@ class BookingApiTest {
                 .andExpect(status().isConflict());
         verify(inventory, never()).release(paid.getId());
     }
+
+    @Test
+    void waitingRoomIsOnlyRequiredForFlashSales() throws Exception {
+        when(waitingRoom.isAdmitted(any(), anyLong())).thenReturn(false);
+        for (boolean flash : new boolean[] {true, false}) {
+            when(catalog.getEvent(7L)).thenReturn(Map.of("id", 7, "title", "Concert", "price", 150.5, "flashSale", flash));
+            create("sara", "{\"eventId\":7,\"quantity\":1}")
+                    .andExpect(flash ? status().isForbidden() : status().isCreated());
+        }
+    }
 }

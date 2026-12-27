@@ -10,6 +10,18 @@ spring:
   kafka:
     listener:
       auto-startup: false # activé seulement dans BookingKafkaTest
+  security:
+    oauth2:
+      client:
+        registration:
+          booking-service:
+            provider: keycloak
+            client-id: booking-service
+            client-secret: test
+            authorization-grant-type: client_credentials
+        provider:
+          keycloak:
+            token-uri: http://localhost:0/inutilise
 eureka:
   client:
     enabled: false

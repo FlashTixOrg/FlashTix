@@ -59,7 +59,7 @@ public class BookingService {
         this.ticketValidity = ticketValidity;
     }
 
-    /** Jeton d'entrée, prix officiel, plafond de 4 billets, verrou des places, puis enregistrement. */
+    /** Prix officiel, jeton d'entrée, plafond de 4 billets, verrou des places, puis enregistrement. */
     public BookingResponse create(Client client, CreateBookingRequest request) {
         if (request.eventId() == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "eventId est obligatoire");
@@ -68,10 +68,13 @@ public class BookingService {
             // Sans email, Notification ignorerait tous les messages de cette commande
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Votre compte n'a pas d'adresse email");
         }
-        if (!waitingRoom.isAdmitted(request.entryToken(), request.eventId())) {
+        Map<String, Object> catalogEvent = catalog.getEvent(request.eventId());
+        EventSnapshot event = snapshot(request.eventId(), catalogEvent);
+        // La salle d'attente ne concerne que les ventes flash ; dans le doute, le jeton est exigé
+        if (!Boolean.FALSE.equals(catalogEvent.get("flashSale"))
+                && !waitingRoom.isAdmitted(request.entryToken(), request.eventId())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Jeton d'entrée invalide ou expiré");
         }
-        EventSnapshot event = snapshot(request.eventId(), catalog.getEvent(request.eventId()));
         if (event.isOver(LocalDateTime.now(), ticketValidity)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Cet événement est terminé");
         }
