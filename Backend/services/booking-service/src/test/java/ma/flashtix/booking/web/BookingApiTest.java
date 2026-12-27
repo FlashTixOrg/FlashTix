@@ -61,7 +61,7 @@ class BookingApiTest {
     void setUp() {
         repository.deleteAll();
         when(catalog.getEvent(7L)).thenReturn(Map.of("id", 7, "title", "Concert", "price", 150.5,
-                "eventDate", "2030-06-01T18:00:00", "city", "Tanger"));
+                "eventDate", "2030-06-01T18:00:00", "city", "Tanger", "status", "VENTES_OUVERTES"));
         when(waitingRoom.isAdmitted(any(), anyLong())).thenReturn(true);
         when(inventory.hold(anyLong(), anyLong(), anyInt(), any())).thenReturn(true);
     }
@@ -160,9 +160,10 @@ class BookingApiTest {
                 .andExpect(jsonPath("$.detail").value("Cet événement est terminé"));
         verify(inventory, never()).hold(anyLong(), anyLong(), anyInt(), any());
 
-        when(catalog.getEvent(9L)).thenReturn(Map.of("title", "Match", "price", 100));
+        when(catalog.getEvent(9L)).thenReturn(Map.of("title", "Match", "price", 100, "status", "VENTES_OUVERTES"));
         create("sara", "{\"eventId\":9,\"quantity\":1}").andExpect(status().isCreated());
-        when(catalog.getEvent(9L)).thenReturn(Map.of("title", "Match", "price", 100, "eventDate", "bientôt"));
+        when(catalog.getEvent(9L)).thenReturn(Map.of("title", "Match", "price", 100,
+                "status", "VENTES_OUVERTES", "eventDate", "bientôt"));
         create("sara", "{\"eventId\":9,\"quantity\":1}").andExpect(status().isCreated());
     }
 
@@ -233,9 +234,29 @@ class BookingApiTest {
     void waitingRoomIsOnlyRequiredForFlashSales() throws Exception {
         when(waitingRoom.isAdmitted(any(), anyLong())).thenReturn(false);
         for (boolean flash : new boolean[] {true, false}) {
-            when(catalog.getEvent(7L)).thenReturn(Map.of("id", 7, "title", "Concert", "price", 150.5, "flashSale", flash));
+            when(catalog.getEvent(7L)).thenReturn(Map.of("id", 7, "title", "Concert", "price", 150.5,
+                    "status", "VENTES_OUVERTES", "flashSale", flash));
             create("sara", "{\"eventId\":7,\"quantity\":1}")
                     .andExpect(flash ? status().isForbidden() : status().isCreated());
         }
+    }
+
+    @Test
+    void bookingIsRefusedUntilSalesOpen() throws Exception {
+        String body = "{\"eventId\":7,\"quantity\":1}";
+        when(catalog.getEvent(7L)).thenReturn(Map.of("id", 7, "title", "Concert", "price", 150.5));
+        create("sara", body).andExpect(status().isConflict());
+        when(catalog.getEvent(7L)).thenReturn(Map.of("id", 7, "title", "Concert", "price", 150.5, "status", "PUBLIE"));
+        create("sara", body).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("Les ventes ne sont pas ouvertes"));
+        verify(waitingRoom, never()).isAdmitted(any(), anyLong());
+        verify(inventory, never()).hold(anyLong(), anyLong(), anyInt(), any());
+        assertThat(repository.count()).isZero();
+
+        // Complet selon Catalog : Inventory décide, une place vient peut-être d'être libérée
+        when(catalog.getEvent(7L)).thenReturn(Map.of("id", 7, "title", "Concert", "price", 150.5, "status", "COMPLET"));
+        create("sara", body).andExpect(status().isCreated());
+        when(inventory.hold(anyLong(), anyLong(), anyInt(), any())).thenReturn(false);
+        create("ali", body).andExpect(status().isConflict());
     }
 }

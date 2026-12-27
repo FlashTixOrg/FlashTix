@@ -239,6 +239,7 @@ Puis ouvrez [http://localhost:9000](http://localhost:9000). Pour l'arrêter : `d
 | Inventory | OpenFeign | jeton de service | 503 ; un verrou déjà posé expire au bout de 5 minutes |
 | Payment | OpenFeign, circuit breaker, retry et délai maximum | jeton de service | 503 « Paiement indisponible, réessayez » ; la commande reste payable jusqu'à son échéance |
 
+**Ventes ouvertes** : Booking refuse (409) tant que Catalog n'annonce pas `VENTES_OUVERTES`. Un événement `COMPLET` est transmis à Inventory, qui sait si une place vient d'être libérée.
 Le retry sur Payment ne débite pas deux fois : la même clé d'idempotence est renvoyée. Réglages dans `config-repo/booking-service.yml`.
 Le client Keycloak `booking-service` a pour secret `booking-secret`, ou la variable d'environnement `BOOKING_CLIENT_SECRET` (`catalog-secret` et `CATALOG_CLIENT_SECRET` pour `catalog-service`).
 

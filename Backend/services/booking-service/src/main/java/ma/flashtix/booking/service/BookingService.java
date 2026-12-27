@@ -59,7 +59,7 @@ public class BookingService {
         this.ticketValidity = ticketValidity;
     }
 
-    /** Prix officiel, jeton d'entrée, plafond de 4 billets, verrou des places, puis enregistrement. */
+    /** Prix officiel, ventes ouvertes, jeton d'entrée, plafond de 4 billets, verrou des places, puis enregistrement. */
     public BookingResponse create(Client client, CreateBookingRequest request) {
         if (request.eventId() == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "eventId est obligatoire");
@@ -70,13 +70,14 @@ public class BookingService {
         }
         Map<String, Object> catalogEvent = catalog.getEvent(request.eventId());
         EventSnapshot event = snapshot(request.eventId(), catalogEvent);
+        if (event.isOver(LocalDateTime.now(), ticketValidity)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Cet événement est terminé");
+        }
+        requireSalesOpen(catalogEvent);
         // La salle d'attente ne concerne que les ventes flash ; dans le doute, le jeton est exigé
         if (!Boolean.FALSE.equals(catalogEvent.get("flashSale"))
                 && !waitingRoom.isAdmitted(request.entryToken(), request.eventId())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Jeton d'entrée invalide ou expiré");
-        }
-        if (event.isOver(LocalDateTime.now(), ticketValidity)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Cet événement est terminé");
         }
 
         AtomicReference<Long> heldBookingId = new AtomicReference<>();
@@ -218,6 +219,17 @@ public class BookingService {
         }
         return new EventSnapshot(eventId, (String) event.get("title"), eventDate(event), (String) event.get("city"),
                 new BigDecimal(price.toString()));
+    }
+
+    /**
+     * COMPLET passe aussi : Catalog a jusqu'à 30 s de retard sur les places libérées, c'est Inventory qui
+     * accepte ou refuse. Un statut absent est refusé.
+     */
+    private static void requireSalesOpen(Map<String, Object> event) {
+        Object status = event.get("status");
+        if (!"VENTES_OUVERTES".equals(status) && !"COMPLET".equals(status)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Les ventes ne sont pas ouvertes");
+        }
     }
 
     /** Une date absente ou illisible n'empêche pas de réserver. */
