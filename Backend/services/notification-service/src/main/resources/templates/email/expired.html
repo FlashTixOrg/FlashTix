@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="UTF-8"><title>Réservation expirée</title></head>
+<body style="margin:0;padding:24px;background:#f4f4f7;font-family:Arial,Helvetica,sans-serif;color:#1f2937;">
+<table role="presentation" width="100%" style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:8px;">
+  <tr><td style="padding:24px 32px;background:#111827;color:#ffffff;border-radius:8px 8px 0 0;">
+    <h1 style="margin:0;font-size:22px;">FlashTix</h1>
+  </td></tr>
+  <tr><td style="padding:32px;">
+    <p th:text="${name} + ','">Bonjour Sara,</p>
+    <p>Votre réservation n° <strong th:text="${bookingId}">123</strong> pour
+      <strong th:text="${eventTitle}">Concert</strong> a expiré : le paiement n'a pas été reçu dans les 5 minutes.</p>
+    <p th:if="${!seats.isEmpty()}">Places libérées :
+      <span th:text="${#strings.listJoin(seats, ', ')}">A12, A13</span></p>
+    <p>Les places ont été remises en vente. S'il en reste, vous pouvez réserver à nouveau :</p>
+    <p><a th:href="${eventUrl}" href="#"
+          style="display:inline-block;padding:12px 20px;background:#2563eb;color:#ffffff;text-decoration:none;border-radius:6px;">Voir l'événement</a></p>
+  </td></tr>
+</table>
+</body>
+</html>

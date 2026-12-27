@@ -3,7 +3,7 @@ package ma.flashtix.inventory.domain;
 import jakarta.persistence.*;
 
 @Entity
-@Table(name = "seats")
+@Table(name = "seats", indexes = @Index(columnList = "event_id,seat_number"))
 public class Seat {
 
     @Id
@@ -18,6 +18,9 @@ public class Seat {
 
     @Column(nullable = false)
     private String status; // "DISPONIBLE", "VENDUE" (Le verrou temporaire RÉSERVÉE sera géré dans Redis)
+
+    @Column(name = "category_code", length = 64)
+    private String categoryCode;
 
     public Seat() {}
 

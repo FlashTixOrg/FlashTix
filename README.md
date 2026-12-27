@@ -59,6 +59,8 @@ Toutes les technologies d'infrastructure tournent dans des conteneurs Docker. **
 6.  **kafka** (Port 9092) : Bus de messages asynchrone (mode KRaft, sans ZooKeeper).
 7.  **keycloak** (Port 8180) : Serveur d'authentification et de sécurité.
 
+8.  **mailpit** (Ports 1025 SMTP / 8025 web) : capture les emails envoyés par Notification. Interface : [http://localhost:8025](http://localhost:8025).
+
 S'y ajoutent deux conteneurs qui ne restent pas allumés :
 *   **kafka-init** : crée les topics Kafka au démarrage puis s'arrête (statut `Exited (0)`, c'est normal).
 *   **redpanda-console** (Port 9000) : interface web Kafka, lancée uniquement avec le profil `tools` (voir section 8).
@@ -68,7 +70,7 @@ S'y ajoutent deux conteneurs qui ne restent pas allumés :
 ```bash
 docker-compose up -d
 ```
-*Pour vérifier que tout tourne, tapez `docker ps`. Vous devez voir 7 conteneurs.*
+*Pour vérifier que tout tourne, tapez `docker ps`. Vous devez voir 8 conteneurs.*
 
 ---
 
@@ -129,6 +131,16 @@ Keycloak gère l'authentification. Les routes `/api/events/**` sont publiques, m
 | `organizer1` | `organizer1` | ORGANIZER |
 | `admin1` | `admin1` | ADMIN |
 
+### Les clients de service (à créer dans le Realm `flashtix`)
+Les services s'appellent entre eux avec leur propre jeton. Payment et Inventory vérifient l'identifiant du client (claim `azp`).
+
+| Client Keycloak | Appelle |
+| :--- | :--- |
+| `booking-service` | Payment (payer, rembourser), Inventory (verrouiller, libérer) |
+| `catalog-service` | Inventory (créer le stock, lire les places restantes), Payment (annuler un événement) |
+
+Pour chacun : *Client authentication* et *Service accounts roles* activés, les autres flux désactivés.
+
 ### Comment obtenir un token pour tester les APIs ?
 Utilisez `curl` pour obtenir un token :
 ```bash
@@ -177,7 +189,9 @@ Redis n'a pas d'interface graphique par défaut, mais vous pouvez tester son fon
 ## 📨 8. Kafka (Communication Asynchrone)
 
 Kafka tourne en mode **KRaft** (un seul nœud, sans ZooKeeper), avec un heap limité à 256 Mo.
-**Booking** lit déjà `payment.succeeded` et `payment.failed`, et publie `hold.expired`. Payment et Inventory restent à brancher.
+
+**Payment** publie `payment.succeeded` et `payment.failed` ; Booking, Inventory et Notification les lisent. Booking et Inventory publient `hold.expired`.
+
 
 *   **Depuis les services lancés avec `mvn`** : `localhost:9092` (déjà configuré dans `config-repo/application.yml`).
 *   **Depuis un autre conteneur** : `kafka:29092`.
@@ -203,7 +217,7 @@ Chaque service a sa propre copie des noms de topics (`config/KafkaTopics`) et de
 | :--- | :--- | :--- | :--- |
 | `payment.succeeded` | `PaymentSucceededEvent` (+ `TicketInfo`) | Payment | Booking, Inventory, Notification |
 | `payment.failed` | `PaymentFailedEvent` | Payment | Booking, Inventory, Notification |
-| `hold.expired` | `HoldExpiredEvent` | Booking | Inventory, Notification |
+| `hold.expired` | `HoldExpiredEvent` | Booking, Inventory | Notification |
 
 `bookingId` et `clientEmail` sont obligatoires dans chaque message. Un message peut arriver deux fois : chaque consommateur doit ignorer les doublons.
 
@@ -216,13 +230,118 @@ Puis ouvrez [http://localhost:9000](http://localhost:9000). Pour l'arrêter : `d
 
 ---
 
+## 🎫 8 quinquies. Catalog Service
+
+| Méthode | Route | Rôle Keycloak | Effet |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/events` | public | Recherche paginée par 12 : `city`, `category`, `from`, `to`, `minPrice`, `maxPrice`, `page` |
+| `GET` | `/api/events/{id}` | public | Détail et places restantes. Un événement non publié n'est visible que par son organisateur et les admins. |
+| `POST` / `PUT` | `/api/events`, `/api/events/{id}` | `ORGANIZER` | Créer, modifier (brouillon uniquement, et seulement les siens) |
+| `POST` | `/api/events/{id}/submit` | `ORGANIZER` | Soumettre à validation |
+| `GET` | `/api/events/mine` | `ORGANIZER` | Ses événements |
+| `GET` | `/api/events/pending` | `ADMIN` | Événements à valider |
+| `POST` | `/api/events/{id}/approve`, `/reject`, `/suspend`, `/resume`, `/cancel` | `ADMIN` | `reject` et `suspend` demandent `{"reason": "..."}` |
+| `PUT` / `GET` | `/api/organizers/me` | `ORGANIZER` | Demander la validation de son compte (`{"companyName": "..."}`), voir son statut |
+| `GET` / `POST` | `/api/organizers?status=`, `/api/organizers/{id}/approve`, `/reject` | `ADMIN` | Valider les comptes organisateurs |
+
+**Cycle de vie** : `BROUILLON` → `EN_ATTENTE` → `PUBLIE` → `VENTES_OUVERTES` ⇄ `COMPLET` → `TERMINE`, avec `SUSPENDU` et `ANNULE` décidés par l'administrateur.
+*   **Validation** : Catalog crée d'abord le stock dans Inventory. Si Inventory ne répond pas, l'événement reste `EN_ATTENTE`.
+*   **Automatique** : ouverture à `salesOpenAt` (vérifiée toutes les 10 s), places restantes lues chez Inventory toutes les 30 s, `TERMINE` 4 h après le début.
+*   **Annulation** : Catalog demande les remboursements à Payment, et réessaie chaque minute si Payment ne répond pas.
+*   **Cache** : les recherches restent 60 s dans Redis. Si Redis est arrêté, le catalogue lit PostgreSQL.
+
+⚠️ `price` est le prix unique de l'événement. Il vaut `null` si les catégories ont des prix différents : Booking ne gère pas encore le choix d'une catégorie et refuse alors la réservation.
+
+---
+
+## 💳 8 quater. Payment Service
+
+Paiement **simulé**, appelé uniquement par les autres services (aucune route dans la Gateway).
+
+| Méthode | Route | Appelé par | Rôle |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/internal/payments` | Booking | Payer une commande. Répond 200 avec `outcome` : `ACCEPTED` ou `REFUSED`. |
+| `PUT` | `/internal/payments/bookings/{bookingId}/refund` | Booking | Rembourser une commande (404 si aucun paiement accepté). |
+| `PUT` | `/internal/payments/events/{eventId}/cancellation` | Catalog | Rembourser tous les paiements d'un événement annulé et refuser les suivants. |
+
+**Pas de double débit** : `idempotencyKey` est unique en base et écrite avant le débit. La même clé renvoie toujours le premier résultat, même si deux appels arrivent en même temps. La même clé pour une autre commande donne un 409.
+**Aucun résultat perdu** : le message Kafka est enregistré avec le paiement, puis envoyé dans la seconde. Si Kafka est arrêté, il part à son retour.
+**Tester la compensation** : `payment.failure-rate` dans `config-repo/payment-service.yml` (`0.3` = 30 % de refus, `1` = tout refuser).
+
+---
+
+## 🚪 8 bis. Waiting-room Service (salle d'attente)
+
+File d'attente virtuelle par événement, entièrement dans **Redis** (aucune base PostgreSQL).
+Le client est identifié par le `sub` de son JWT ; il faut le rôle `CLIENT` (sauf `stats` : `ADMIN` ou `ORGANIZER`).
+
+| Méthode | Route | Rôle |
+| :--- | :--- | :--- |
+| `POST` | `/api/queue/{eventId}/join` | Rejoindre la file. Idempotent : un second appel garde la position. |
+| `GET` | `/api/queue/{eventId}/status` | Position + attente estimée, ou `ADMITTED` avec le jeton d'entrée (à appeler toutes les 3 s). |
+| `DELETE` | `/api/queue/{eventId}` | Quitter la file / rendre son jeton. |
+| `GET` | `/api/queue/tokens/{token}/validate?eventId=` | Appelé par **Booking** (Feign, jeton du client propagé) : `{ "valid": true/false, "reason": ... }`. |
+| `GET` | `/api/queue/{eventId}/stats` | Nombre de personnes en attente, débit d'admission. |
+
+**Fonctionnement** : toutes les 6 s, les 50 premiers de chaque file reçoivent un jeton valable 10 minutes (soit 500 personnes / minute).
+Ces valeurs se règlent dans `config-repo/waiting-room-service.yml` (`waiting-room.batch-size`, `admission-interval`, `token-ttl`).
+Les opérations sensibles sont des scripts Lua (`src/main/resources/scripts/`) : atomiques, et un seul lot par intervalle même avec plusieurs instances du service.
+
+| Clé Redis | Type | Contenu |
+| :--- | :--- | :--- |
+| `wr:event:{id}:queue` | ZSET | clients en attente, score = numéro d'arrivée |
+| `wr:event:{id}:admitted:{client}` | STRING (TTL) | jeton du client admis |
+| `wr:token:{jeton}` | HASH (TTL) | `clientId`, `eventId`, `expiresAt` |
+| `wr:events` | SET | événements ayant une file active |
+
+⚠️ La vérification « ventes ouvertes » n'est pas encore faite. Catalog expose maintenant le statut `VENTES_OUVERTES` dans `GET /api/events/{id}`.
+
+---
+
+## ✉️ 8 ter. Notification Service
+
+Pas de base PostgreSQL, pas d'API métier : le service **réagit aux messages Kafka** et envoie des emails HTML (gabarits Thymeleaf dans `src/main/resources/templates/email/`).
+En développement, les emails arrivent dans **Mailpit** : [http://localhost:8025](http://localhost:8025).
+
+| Topic | Email envoyé |
+| :--- | :--- |
+| `payment.succeeded` | Confirmation + un **QR code signé** par billet (image intégrée) |
+| `payment.failed` | Échec du paiement, places libérées, lien pour réserver à nouveau |
+| `hold.expired` | Réservation expirée, places remises en vente |
+
+### Contrat des messages (JSON, à respecter par Payment / Booking)
+Les champs **`bookingId`** et **`clientEmail`** sont obligatoires ; sans eux, le message est journalisé et ignoré. Les autres champs sont facultatifs, les champs inconnus sont ignorés.
+
+```jsonc
+// payment.succeeded
+{ "bookingId": 101, "clientEmail": "sara@example.com", "clientName": "Sara",
+  "eventId": 7, "eventTitle": "Concert Tanger", "eventDate": "2026-06-20T20:00:00", "venue": "Tanger",
+  "amount": 600, "currency": "MAD",
+  "tickets": [ { "ticketId": "T-1", "seat": "A12", "category": "Tribune", "price": 300 } ] }
+  // sans "tickets" : "quantity" billets (1 par défaut) numérotés <bookingId>-1, -2...
+
+// payment.failed
+{ "bookingId": 101, "clientEmail": "...", "clientName": "...", "eventId": 7, "eventTitle": "...", "reason": "carte refusée" }
+
+// hold.expired
+{ "bookingId": 101, "clientEmail": "...", "clientName": "...", "eventId": 7, "eventTitle": "...", "seats": ["A12", "A13"] }
+```
+
+**Rappel** : à la réception de `payment.succeeded`, Notification garde le rappel dans Redis (`notif:reminders:due`, `notif:reminders:data`) et l'envoie elle-même 24 h avant l'événement (`notification.reminder-before`). Un achat fait moins de 24 h avant n'a pas de rappel. Si l'envoi échoue, nouvel essai 5 minutes plus tard, jusqu'au début de l'événement.
+
+**QR code** : contenu `FTX1.<ticketId>.<bookingId>.<eventId>.<signature HMAC-SHA256>`, signé avec `notification.ticket-secret` (`TicketSigner.verify` pour le contrôle à l'entrée).
+**Idempotence** : un même (type, `bookingId`) n'envoie qu'un email, même si le message est relivré.
+Pour lancer le service sans SMTP : `notification.mail-enabled: false` (les emails sont seulement journalisés).
+
+---
+
 ## 🚦 9. État d'avancement du projet
 
 - [x] Infrastructure Docker (Postgres, Redis, Kafka, Keycloak)
 - [x] Squelette des 6 microservices + Eureka + Gateway + Config
 - [x] Connexion aux bases de données PostgreSQL
 - [x] Sécurité de base avec Keycloak (JWT validé par la Gateway)
-- [ ] Câblage de Kafka (Producteurs / Consommateurs)
+- [x] Câblage de Kafka (Producteurs / Consommateurs)
 - [ ] Développement du Frontend Angular
 - [ ] Logique métier (Saga de réservation, Verrou Redis)
 

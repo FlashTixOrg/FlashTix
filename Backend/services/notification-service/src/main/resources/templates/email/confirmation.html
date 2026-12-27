@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="UTF-8"><title>Vos billets FlashTix</title></head>
+<body style="margin:0;padding:24px;background:#f4f4f7;font-family:Arial,Helvetica,sans-serif;color:#1f2937;">
+<table role="presentation" width="100%" style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:8px;">
+  <tr><td style="padding:24px 32px;background:#111827;color:#ffffff;border-radius:8px 8px 0 0;">
+    <h1 style="margin:0;font-size:22px;">FlashTix</h1>
+  </td></tr>
+  <tr><td style="padding:32px;">
+    <p th:text="${name} + ','">Bonjour Sara,</p>
+    <p>Votre paiement est confirmé. Voici vos billets pour
+      <strong th:text="${eventTitle}">Concert</strong>.</p>
+    <p style="margin:0;color:#4b5563;">
+      <span th:if="${eventDate != ''}" th:text="${eventDate}">samedi 20 juin 2026 à 20h00</span>
+      <span th:if="${venue != ''}" th:text="' · ' + ${venue}"> · Tanger</span>
+    </p>
+    <p style="color:#4b5563;">Commande n° <span th:text="${bookingId}">123</span>
+      <span th:if="${amount != ''}" th:text="' · ' + ${amount} + ' ' + ${currency}"> · 300 MAD</span></p>
+
+    <table role="presentation" width="100%" th:each="ticket : ${tickets}"
+           style="margin-top:16px;border:1px solid #e5e7eb;border-radius:8px;">
+      <tr>
+        <td style="padding:16px;vertical-align:top;">
+          <p style="margin:0 0 4px;font-weight:bold;">Billet <span th:text="${ticket.ticketId}">T-1</span></p>
+          <p style="margin:0;color:#4b5563;" th:if="${ticket.category != null}" th:text="${ticket.category}">Tribune</p>
+          <p style="margin:0;color:#4b5563;" th:if="${ticket.seat != null}" th:text="'Place ' + ${ticket.seat}">Place A12</p>
+          <p style="margin:0;color:#4b5563;" th:if="${ticket.price != null}" th:text="${ticket.price} + ' ' + ${currency}">300 MAD</p>
+        </td>
+        <td style="padding:16px;width:160px;text-align:right;">
+          <img th:src="'cid:' + ${ticket.qrContentId}" width="150" height="150" alt="QR code du billet">
+        </td>
+      </tr>
+    </table>
+
+    <p style="margin-top:24px;">Présentez le QR code à l'entrée. Vos billets sont aussi disponibles dans
+      <a th:href="${ticketsUrl}" href="#">Mes billets</a>.</p>
+  </td></tr>
+</table>
+</body>
+</html>

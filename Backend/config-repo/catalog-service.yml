@@ -15,8 +15,42 @@ spring:
     properties:
       hibernate:
         format_sql: true
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      timeout: 1s # Redis en panne : passer vite à PostgreSQL
+  cache:
+    type: redis
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: http://localhost:8180/realms/flashtix
+      # Jeton de service pour appeler Inventory et Payment
+      client:
+        registration:
+          catalog-service:
+            provider: keycloak
+            client-id: catalog-service
+            client-secret: ${CATALOG_CLIENT_SECRET:catalog-secret}
+            authorization-grant-type: client_credentials
+        provider:
+          keycloak:
+            token-uri: http://localhost:8180/realms/flashtix/protocol/openid-connect/token
+
+catalog:
+  sales-interval: PT10S  # ouverture des ventes et clôture
+  stock-interval: PT30S  # lecture des places restantes chez Inventory
+  refund-interval: PT1M  # nouvel essai des remboursements
+  event-duration: 4h     # l'événement passe à TERMINE 4 h après son début (comme booking.ticket-validity)
 
 eureka:
   client:
     service-url:
       defaultZone: http://localhost:8761/eureka/
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
