@@ -181,6 +181,8 @@ class BookingApiTest {
     }
 
     private void recordPayment(Booking b) {
+        b.startPayment("k-" + b.getId());
+        repository.save(b);
         transaction.executeWithoutResult(tx -> repository.recordPayment(b.getId(), PaymentOutcome.ACCEPTED));
     }
 

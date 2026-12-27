@@ -156,9 +156,9 @@ public class Booking {
         return paymentKey;
     }
 
-    /** Délai de paiement dépassé. Une commande déjà débitée attend sa confirmation, elle n'expire pas. */
+    /** Délai dépassé sans essai de paiement. Dès qu'un paiement a commencé, seul son résultat ferme la commande. */
     public boolean isOverdue(LocalDateTime now) {
-        return status == BookingStatus.PENDING && paymentOutcome != PaymentOutcome.ACCEPTED && !expiresAt.isAfter(now);
+        return status == BookingStatus.PENDING && paymentKey == null && !expiresAt.isAfter(now);
     }
 
     /**
@@ -195,6 +195,7 @@ public class Booking {
     public BookingStatus getStatus() { return status; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public LocalDateTime getExpiresAt() { return expiresAt; }
+    public String getPaymentKey() { return paymentKey; }
     public boolean isPaymentStarted() { return paymentKey != null; }
     public PaymentOutcome getPaymentOutcome() { return paymentOutcome; }
     public RefundStatus getRefund() { return refund; }

@@ -26,13 +26,21 @@ public class NotificationListeners {
 
     @KafkaListener(topics = KafkaTopics.PAYMENT_SUCCEEDED)
     public void onPaymentSucceeded(PaymentSucceededEvent event) {
+        if (notifications.isRefunded(event.bookingId())) {
+            return; // remboursement lu en premier : ces billets ne servent plus
+        }
         notifications.sendConfirmation(event);
         reminders.schedule(event);
     }
 
     @KafkaListener(topics = KafkaTopics.PAYMENT_FAILED)
     public void onPaymentFailed(PaymentFailedEvent event) {
-        notifications.sendPaymentFailed(event);
+        if (event.refunded()) {
+            reminders.cancel(event.bookingId());
+            notifications.sendRefund(event);
+        } else {
+            notifications.sendPaymentFailed(event);
+        }
     }
 
     @KafkaListener(topics = KafkaTopics.HOLD_EXPIRED)

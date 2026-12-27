@@ -14,6 +14,13 @@ public interface InventoryGateway {
      */
     boolean hold(Long bookingId, Long eventId, int quantity, List<String> seats, String category);
 
+    /**
+     * À appeler avant de payer : les places restent bloquées jusqu'au résultat du paiement.
+     *
+     * @return false si elles ne sont plus réservées à cette commande
+     */
+    boolean keepForPayment(Long bookingId);
+
     /** Libère les places d'une commande. Sans effet si rien n'est verrouillé. */
     void release(Long bookingId);
 }

@@ -1,5 +1,6 @@
 package ma.flashtix.notification.messaging;
 
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
@@ -122,6 +123,25 @@ class NotificationFlowTest {
         verify(reminders, timeout(10_000)).save(
                 new Reminder(405L, "sara@example.com", null, "Festival", eventDate, null),
                 eventDate.minusDays(1).atZone(ZoneId.systemDefault()).toInstant());
+    }
+
+    @Test
+    void refundIsAnnouncedAndCancelsTicketsAndReminder() throws Exception {
+        kafka.send(KafkaTopics.PAYMENT_FAILED, "406", """
+                {"bookingId":406,"clientEmail":"sara@example.com","eventTitle":"Festival","amount":300,
+                 "currency":"MAD","reason":"Événement annulé","refunded":true}
+                """);
+        MimeMessage sent = captureSent();
+        assertThat(sent.getSubject()).contains("Remboursement");
+        assertThat(sent.getContent().toString()).contains("300 MAD", "Événement annulé").doesNotContain("pas été débité");
+        verify(reminders).remove(406L);
+
+        // Confirmation lue après le remboursement : ni billets, ni rappel
+        kafka.send(KafkaTopics.PAYMENT_SUCCEEDED, "406", """
+                {"bookingId":406,"clientEmail":"sara@example.com","eventDate":"2040-01-01T20:00:00"}
+                """);
+        verify(mailSender, after(3000).times(1)).send(any(MimeMessage.class));
+        verify(reminders, never()).save(argThat(r -> r != null && r.bookingId() == 406L), any());
     }
 
     private MimeMessage captureSent() {

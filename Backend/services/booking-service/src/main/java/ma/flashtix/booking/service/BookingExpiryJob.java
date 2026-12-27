@@ -18,12 +18,14 @@ public class BookingExpiryJob {
     private static final Limit BATCH = Limit.of(100);
 
     private final BookingRepository bookings;
+    private final BookingService service;
     private final HoldExpiredPublisher publisher;
     private final TransactionTemplate transaction;
 
-    public BookingExpiryJob(BookingRepository bookings, HoldExpiredPublisher publisher,
+    public BookingExpiryJob(BookingRepository bookings, BookingService service, HoldExpiredPublisher publisher,
                             TransactionTemplate transaction) {
         this.bookings = bookings;
+        this.service = service;
         this.publisher = publisher;
         this.transaction = transaction;
     }
@@ -36,6 +38,20 @@ public class BookingExpiryJob {
                 transaction.executeWithoutResult(tx -> expire(id));
             } catch (RuntimeException e) {
                 log.warn("Commande {} non expirée, nouvel essai au prochain passage", id, e);
+            }
+        }
+    }
+
+    /** Le message Kafka de Payment confirme ou annule ensuite la commande. */
+    @Scheduled(initialDelayString = "${booking.expiry-interval:PT15S}",
+               fixedDelayString = "${booking.expiry-interval:PT15S}")
+    public void settleUnansweredPayments() {
+        for (Long id : bookings.findUnansweredIds(LocalDateTime.now(), BATCH)) {
+            try {
+                service.settleUnansweredPayment(id);
+            } catch (RuntimeException e) {
+                log.warn("Paiement de la commande {} toujours sans réponse, nouvel essai au prochain passage : {}",
+                        id, e.getMessage());
             }
         }
     }

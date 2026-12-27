@@ -6,6 +6,7 @@ import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import ma.flashtix.payment.config.KafkaTopics;
+import ma.flashtix.payment.domain.CancelledEventRepository;
 import ma.flashtix.payment.domain.Payment;
 import ma.flashtix.payment.domain.PaymentRepository;
 import ma.flashtix.payment.messaging.event.PaymentFailedEvent;
@@ -25,11 +26,14 @@ public class PaymentPublisher {
     private static final long TIMEOUT_SECONDS = 10;
 
     private final PaymentRepository payments;
+    private final CancelledEventRepository cancelledEvents;
     private final KafkaTemplate<String, Object> kafka;
     private final ObjectMapper json;
 
-    public PaymentPublisher(PaymentRepository payments, KafkaTemplate<String, Object> kafka, ObjectMapper json) {
+    public PaymentPublisher(PaymentRepository payments, CancelledEventRepository cancelledEvents,
+                            KafkaTemplate<String, Object> kafka, ObjectMapper json) {
         this.payments = payments;
+        this.cancelledEvents = cancelledEvents;
         this.kafka = kafka;
         this.json = json;
     }
@@ -39,24 +43,49 @@ public class PaymentPublisher {
     public boolean publishNext() {
         Optional<Payment> next = payments.lockNextUnpublished();
         next.ifPresent(payment -> {
-            send(payment);
-            payment.markPublished(LocalDateTime.now());
+            if (payment.getPublishedAt() == null) {
+                sendResult(payment);
+                payment.markPublished(LocalDateTime.now());
+            } else {
+                sendRefund(payment);
+                payment.markRefundPublished(LocalDateTime.now());
+            }
         });
         return next.isPresent();
     }
 
-    private void send(Payment payment) {
-        boolean accepted = payment.isAccepted();
-        String topic = accepted ? KafkaTopics.PAYMENT_SUCCEEDED : KafkaTopics.PAYMENT_FAILED;
+    private void sendResult(Payment payment) {
+        if (payment.isAccepted()) {
+            send(KafkaTopics.PAYMENT_SUCCEEDED, payment, read(payment, PaymentSucceededEvent.class));
+        } else {
+            send(KafkaTopics.PAYMENT_FAILED, payment, read(payment, PaymentFailedEvent.class));
+        }
+    }
+
+    /** Sur {@code payment.failed} : pour les autres services, la commande n'est plus payée. */
+    private void sendRefund(Payment payment) {
+        PaymentSucceededEvent paid = read(payment, PaymentSucceededEvent.class);
+        String reason = cancelledEvents.existsById(payment.getEventId())
+                ? "Événement annulé" : "Paiement reçu après la fermeture de la commande";
+        send(KafkaTopics.PAYMENT_FAILED, payment, new PaymentFailedEvent(paid.bookingId(), paid.clientId(),
+                paid.clientEmail(), paid.clientName(), paid.eventId(), paid.eventTitle(), paid.amount(),
+                paid.currency(), reason, true));
+    }
+
+    private <T> T read(Payment payment, Class<T> type) {
         try {
-            Class<?> type = accepted ? PaymentSucceededEvent.class : PaymentFailedEvent.class;
-            Object event = json.readValue(payment.getMessage(), type);
+            return json.readValue(payment.getMessage(), type);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Message illisible pour le paiement " + payment.getId(), e);
+        }
+    }
+
+    private void send(String topic, Payment payment, Object event) {
+        try {
             kafka.send(topic, payment.getBookingId().toString(), event).get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new KafkaException("Envoi de " + topic + " interrompu", e);
-        } catch (JsonProcessingException e) {
-            throw new IllegalStateException("Message illisible pour le paiement " + payment.getId(), e);
         } catch (Exception e) {
             throw new KafkaException(topic + " non envoyé pour le paiement " + payment.getId(), e);
         }

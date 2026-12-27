@@ -202,7 +202,7 @@ Le conteneur `kafka-init` crée ces 3 topics (3 partitions, réplication 1). La 
 | Topic | Rôle |
 | :--- | :--- |
 | `payment.succeeded` | Paiement réussi : Inventory passe les places en VENDUE, Booking confirme la commande |
-| `payment.failed` | Paiement échoué : Inventory libère les places, Booking annule la commande |
+| `payment.failed` | Paiement échoué : Inventory libère les places, Booking annule la commande. Avec `refunded: true`, paiement remboursé : Notification prévient le client. |
 | `hold.expired` | Verrou de 5 minutes expiré : la commande passe à EXPIRÉE |
 
 Pour vérifier les topics en ligne de commande :
@@ -243,7 +243,11 @@ Puis ouvrez [http://localhost:9000](http://localhost:9000). Pour l'arrêter : `d
 **Catégories** : `POST /api/bookings` accepte `category`, le `code` d'une entrée de `ticketCategories`. Il est obligatoire dès que l'événement a plusieurs catégories, même au même prix. Le prix vient toujours de Catalog.
 **Remboursements** : le champ `refund` d'une commande vaut `null`, `REQUESTED` ou `DONE`.
 *   Événement annulé : Catalog appelle `PUT /internal/bookings/events/{eventId}/cancellation` après Payment ; les commandes payées passent à `CANCELLED` avec `refund: DONE`.
-*   Paiement arrivé après la fermeture de la commande : elle garde son statut, et Booking demande le remboursement à Payment, toutes les 15 s jusqu'à ce qu'il réponde.
+*   Paiement arrivé après la fermeture de la commande : ne devrait plus arriver (voir ci-dessous). Par sécurité, Booking demande alors le remboursement à Payment, toutes les 15 s jusqu'à ce qu'il réponde.
+
+**Pas de double vente, pas de débit pour rien** :
+*   Avant de payer, Booking demande à Inventory de garder les places jusqu'au résultat (24 h au plus). Si elles ne sont plus réservées, le client n'est pas débité (409).
+*   Dès qu'un paiement a commencé, la commande n'expire plus toute seule. Si Payment n'a pas répondu à l'échéance, Booking lui redemande le résultat avec `resultOnly: true` : Payment renvoie le résultat connu, ou refuse définitivement sans débiter.
 
 Le retry sur Payment ne débite pas deux fois : la même clé d'idempotence est renvoyée. Réglages dans `config-repo/booking-service.yml`.
 Le client Keycloak `booking-service` a pour secret `booking-secret`, ou la variable d'environnement `BOOKING_CLIENT_SECRET` (`catalog-secret` et `CATALOG_CLIENT_SECRET` pour `catalog-service`).
@@ -326,7 +330,7 @@ En développement, les emails arrivent dans **Mailpit** : [http://localhost:8025
 | Topic | Email envoyé |
 | :--- | :--- |
 | `payment.succeeded` | Confirmation + un **QR code signé** par billet (image intégrée) |
-| `payment.failed` | Échec du paiement, places libérées, lien pour réserver à nouveau |
+| `payment.failed` | Échec du paiement, places libérées, lien pour réserver à nouveau. Avec `refunded: true` : email de remboursement, et le rappel est supprimé. |
 | `hold.expired` | Réservation expirée, places remises en vente |
 
 ### Contrat des messages (JSON, à respecter par Payment / Booking)
@@ -342,6 +346,7 @@ Les champs **`bookingId`** et **`clientEmail`** sont obligatoires ; sans eux, le
 
 // payment.failed
 { "bookingId": 101, "clientEmail": "...", "clientName": "...", "eventId": 7, "eventTitle": "...", "reason": "carte refusée" }
+  // "refunded": true et "amount" : le paiement avait réussi puis a été remboursé
 
 // hold.expired
 { "bookingId": 101, "clientEmail": "...", "clientName": "...", "eventId": 7, "eventTitle": "...", "seats": ["A12", "A13"] }

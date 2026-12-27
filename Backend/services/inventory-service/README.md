@@ -7,6 +7,7 @@ Le stock disponible provient des lignes `DISPONIBLE` de la table `seats` de l’
 | Opération | Requête | Réponse |
 | --- | --- | --- |
 | Bloquer | `PUT /internal/inventory/holds/{bookingId}` avec `{"eventId":7,"quantity":2,"seats":["A12","A13"]}` | 204 si tout le lot est bloqué, 409 si indisponible ou si l’identifiant est réutilisé avec une autre sélection |
+| Garder pendant le paiement | `PUT /internal/inventory/holds/{bookingId}/payment` | 204 si les places restent bloquées jusqu’au résultat (24 h au plus) ou sont déjà vendues à cette commande, 409 si le verrou est fermé ou inconnu |
 | Libérer | `DELETE /internal/inventory/holds/{bookingId}` | 204, y compris pour un verrou déjà libéré ou inconnu |
 
 Une quantité de 1 à 4 avec `seats: []` demande une attribution en admission générale.

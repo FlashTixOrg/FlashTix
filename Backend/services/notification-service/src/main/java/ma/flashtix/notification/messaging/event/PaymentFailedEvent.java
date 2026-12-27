@@ -2,7 +2,11 @@ package ma.flashtix.notification.messaging.event;
 
 import java.math.BigDecimal;
 
-/** Message du topic {@code payment.failed}. Indispensables : {@code bookingId}, {@code clientEmail}. */
+/**
+ * Message du topic {@code payment.failed}. Indispensables : {@code bookingId}, {@code clientEmail}.
+ *
+ * @param refunded true si le paiement avait réussi puis a été remboursé ; false si le champ est absent
+ */
 public record PaymentFailedEvent(
         Long bookingId,
         String clientId,
@@ -12,5 +16,6 @@ public record PaymentFailedEvent(
         String eventTitle,
         BigDecimal amount,
         String currency,
-        String reason) {
+        String reason,
+        boolean refunded) {
 }

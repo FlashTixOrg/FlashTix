@@ -27,6 +27,7 @@ import ma.flashtix.booking.client.WaitingRoomGateway;
 import ma.flashtix.booking.domain.Booking;
 import ma.flashtix.booking.domain.BookingRepository;
 import ma.flashtix.booking.domain.CancelledEventRepository;
+import ma.flashtix.booking.service.BookingExpiryJob;
 import ma.flashtix.booking.service.RefundService;
 import ma.flashtix.booking.domain.BookingStatus;
 import ma.flashtix.booking.domain.EventSnapshot;
@@ -55,6 +56,7 @@ class BookingPaymentTest {
     @Autowired private BookingRepository repository;
     @Autowired private CancelledEventRepository cancelledEvents;
     @Autowired private RefundService refunds;
+    @Autowired private BookingExpiryJob expiry;
     @MockBean private CatalogClient catalog;
     @MockBean private WaitingRoomGateway waitingRoom;
     @MockBean private InventoryGateway inventory;
@@ -67,6 +69,7 @@ class BookingPaymentTest {
         repository.deleteAll();
         cancelledEvents.deleteAll();
         when(payment.pay(any())).thenReturn(PaymentOutcome.ACCEPTED);
+        when(inventory.keepForPayment(any())).thenReturn(true);
     }
 
     private Booking saved(LocalDateTime createdAt) {
@@ -232,5 +235,32 @@ class BookingPaymentTest {
         refunds.run();
         one(late).andExpect(jsonPath("$.status").value("CANCELLED")).andExpect(jsonPath("$.refund").value("DONE"));
         verify(payment, org.mockito.Mockito.never()).refund(any()); // Payment les a déjà remboursées lui-même
+    }
+
+    @Test
+    void neverChargesForSeatsThatAreNoLongerHeld() throws Exception {
+        when(inventory.keepForPayment(any())).thenReturn(false);
+        send("sara", saved(LocalDateTime.now()).getId(), "pay", "k1").andExpect(status().isConflict());
+        verify(payment, never()).pay(any());
+    }
+
+    @Test
+    void unansweredPaymentIsSettledInsteadOfExpired() throws Exception {
+        Booking b = saved(LocalDateTime.now().minusMinutes(6));
+        b.startPayment("k1");
+        repository.save(b);
+        when(payment.pay(any())).thenThrow(new IllegalStateException("Payment arrêté")).thenReturn(PaymentOutcome.ACCEPTED);
+
+        expiry.settleUnansweredPayments();
+        expiry.expireOverdueBookings();
+        Booking waiting = repository.findById(b.getId()).orElseThrow();
+        assertThat(waiting.getStatus()).isEqualTo(BookingStatus.PENDING);
+        assertThat(waiting.getPaymentOutcome()).isNull();
+
+        expiry.settleUnansweredPayments();
+        expiry.settleUnansweredPayments();
+        assertThat(repository.findById(b.getId()).orElseThrow().getPaymentOutcome()).isEqualTo(PaymentOutcome.ACCEPTED);
+        assertThat(sentToPayment(2)).allMatch(PaymentRequest::resultOnly)
+                .extracting(PaymentRequest::idempotencyKey).containsOnly("k1");
     }
 }

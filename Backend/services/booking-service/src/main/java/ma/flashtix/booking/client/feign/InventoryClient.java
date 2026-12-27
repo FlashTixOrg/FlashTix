@@ -20,6 +20,9 @@ interface InventoryClient {
     @PutMapping("/internal/inventory/holds/{bookingId}")
     void hold(@PathVariable("bookingId") Long bookingId, @RequestBody HoldRequest request);
 
+    @PutMapping("/internal/inventory/holds/{bookingId}/payment")
+    void keepForPayment(@PathVariable("bookingId") Long bookingId);
+
     @DeleteMapping("/internal/inventory/holds/{bookingId}")
     void release(@PathVariable("bookingId") Long bookingId);
 }

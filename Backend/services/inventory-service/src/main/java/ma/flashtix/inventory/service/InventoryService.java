@@ -24,6 +24,8 @@ import org.springframework.web.server.ResponseStatusException;
 public class InventoryService {
     private static final Logger log = LoggerFactory.getLogger(InventoryService.class);
     private static final Duration TTL = Duration.ofMinutes(5);
+    /** Filet de sécurité : le résultat du paiement ferme normalement le verrou bien avant. */
+    private static final Duration PAYMENT_TTL = Duration.ofHours(24);
     private static final DefaultRedisScript<Long> HOLD = script("hold");
     private static final DefaultRedisScript<Long> RELEASE = script("release");
 
@@ -102,6 +104,28 @@ public class InventoryService {
         db.flush();
         Long result = redis.execute(HOLD, keys(eventId, seats), Long.toString(bookingId),
                 Long.toString(expiresAt.toEpochMilli()));
+        if (!Long.valueOf(1).equals(result)) throw conflict();
+    }
+
+    /**
+     * Le paiement commence : les places restent bloquées jusqu'à son résultat, même s'il arrive après les
+     * cinq minutes. 409 si le verrou est déjà fermé, sauf si les places sont déjà vendues à cette commande.
+     */
+    @Transactional
+    public void keepForPayment(long bookingId) {
+        validateId(bookingId);
+        lock(-bookingId);
+        InventoryHold hold = db.find(InventoryHold.class, bookingId, LockModeType.PESSIMISTIC_WRITE);
+        if (hold == null) throw conflict();
+        if (hold.sold()) return;
+        lock(hold.eventId());
+        Instant now = jdbc.queryForObject("select clock_timestamp()", Timestamp.class).toInstant();
+        if (!hold.activeAt(now)) throw conflict();
+        Instant deadline = now.plus(PAYMENT_TTL);
+        hold.keepUntil(deadline);
+        db.flush();
+        Long result = redis.execute(HOLD, keys(hold.eventId(), hold.seats()), Long.toString(bookingId),
+                Long.toString(deadline.toEpochMilli()));
         if (!Long.valueOf(1).equals(result)) throw conflict();
     }
 

@@ -58,6 +58,7 @@ public class InventoryHold {
     }
 
     public boolean activeAt(Instant now) { return !released && expiresAt.isAfter(now); }
+    public void keepUntil(Instant deadline) { expiresAt = deadline; }
     public void finish(Outcome reason) {
         released = true;
         outcome = reason;

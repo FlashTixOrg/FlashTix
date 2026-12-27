@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="UTF-8"><title>Remboursement</title></head>
+<body style="margin:0;padding:24px;background:#f4f4f7;font-family:Arial,Helvetica,sans-serif;color:#1f2937;">
+<table role="presentation" width="100%" style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:8px;">
+  <tr><td style="padding:24px 32px;background:#111827;color:#ffffff;border-radius:8px 8px 0 0;">
+    <h1 style="margin:0;font-size:22px;">FlashTix</h1>
+  </td></tr>
+  <tr><td style="padding:32px;">
+    <p th:text="${name} + ','">Bonjour Sara,</p>
+    <p>Votre commande n° <strong th:text="${bookingId}">123</strong> pour
+      <strong th:text="${eventTitle}">Concert</strong> a été remboursée<span
+      th:if="${amount != ''}"> : <strong th:text="${amount + ' ' + currency}">300 MAD</strong></span>.</p>
+    <p th:if="${reason != ''}" style="color:#4b5563;">Motif : <span th:text="${reason}">Événement annulé</span></p>
+    <p>Vos billets pour cette commande ne sont plus valables.</p>
+  </td></tr>
+</table>
+</body>
+</html>
