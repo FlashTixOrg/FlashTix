@@ -53,4 +53,12 @@ class ServiceClientsTest {
         new PaymentClient(builder).cancelEvent(7L);
         server.verify();
     }
+
+    @Test
+    void cancelsEventInBooking() {
+        server.expect(requestTo("http://booking-service/internal/bookings/events/7/cancellation"))
+                .andExpect(method(HttpMethod.PUT)).andRespond(withStatus(HttpStatus.NO_CONTENT));
+        new BookingClient(builder).cancelEvent(7L);
+        server.verify();
+    }
 }

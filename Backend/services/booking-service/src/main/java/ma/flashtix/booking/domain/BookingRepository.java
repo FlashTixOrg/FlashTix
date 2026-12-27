@@ -46,6 +46,27 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
     @Query("update versioned Booking b set b.paymentOutcome = :outcome where b.id = :id and b.paymentOutcome is null")
     void recordPayment(Long id, PaymentOutcome outcome);
 
+    /** Payment a déjà remboursé ces commandes quand l'événement est enregistré comme annulé. */
+    @Modifying
+    @Query("""
+            update versioned Booking b
+            set b.status = ma.flashtix.booking.domain.BookingStatus.CANCELLED,
+                b.refund = ma.flashtix.booking.domain.RefundStatus.DONE
+            where b.status = ma.flashtix.booking.domain.BookingStatus.CONFIRMED
+              and b.eventId in (select c.eventId from CancelledEvent c)
+            """)
+    void closeConfirmedOfCancelledEvents();
+
+    @Query("""
+            select b.id from Booking b
+            where b.refund = ma.flashtix.booking.domain.RefundStatus.REQUESTED order by b.id
+            """)
+    List<Long> findIdsToRefund(Limit limit);
+
+    @Modifying
+    @Query("update versioned Booking b set b.refund = ma.flashtix.booking.domain.RefundStatus.DONE where b.id = :id")
+    void markRefunded(Long id);
+
     /** Billets déjà payés ou encore réservés par ce client pour cet événement. */
     @Query("""
             select coalesce(sum(b.quantity), 0) from Booking b

@@ -18,9 +18,9 @@ class FeignInventoryGateway implements InventoryGateway {
     }
 
     @Override
-    public boolean hold(Long bookingId, Long eventId, int quantity, List<String> seats) {
+    public boolean hold(Long bookingId, Long eventId, int quantity, List<String> seats, String category) {
         try {
-            inventory.hold(bookingId, new HoldRequest(eventId, quantity, seats));
+            inventory.hold(bookingId, new HoldRequest(eventId, quantity, seats, category));
             return true;
         } catch (FeignException.Conflict e) {
             return false;

@@ -14,7 +14,7 @@ interface InventoryClient {
      * Sans {@code clientEmail}, volontairement : Booking publie déjà {@code hold.expired} avec tous les détails.
      * Notification ignore ainsi le message d'Inventory et le client reçoit un seul email, complet.
      */
-    record HoldRequest(Long eventId, int quantity, List<String> seats) {
+    record HoldRequest(Long eventId, int quantity, List<String> seats, String category) {
     }
 
     @PutMapping("/internal/inventory/holds/{bookingId}")

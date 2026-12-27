@@ -69,7 +69,7 @@ public class BookingService {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Votre compte n'a pas d'adresse email");
         }
         Map<String, Object> catalogEvent = catalog.getEvent(request.eventId());
-        EventSnapshot event = snapshot(request.eventId(), catalogEvent);
+        EventSnapshot event = snapshot(request, catalogEvent);
         if (event.isOver(LocalDateTime.now(), ticketValidity)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Cet événement est terminé");
         }
@@ -94,7 +94,8 @@ public class BookingService {
                 }
 
                 bookings.save(booking); // attribue l'identifiant ; l'INSERT n'a lieu qu'au commit
-                if (!inventory.hold(booking.getId(), booking.getEventId(), booking.getQuantity(), booking.getSeats())) {
+                if (!inventory.hold(booking.getId(), booking.getEventId(), booking.getQuantity(), booking.getSeats(),
+                        booking.getCategoryCode())) {
                     throw new ResponseStatusException(HttpStatus.CONFLICT, "Place déjà prise, choisissez-en une autre");
                 }
                 heldBookingId.set(booking.getId());
@@ -175,7 +176,8 @@ public class BookingService {
                 bookings.flush();
                 return new PaymentStart(known, new PaymentRequest(key, b.getId(), b.getClientId(),
                         b.getClientEmail(), b.getClientName(), b.getEventId(), b.getEventTitle(), b.getEventDate(),
-                        b.getEventCity(), b.getQuantity(), b.getSeats(), b.getTotalAmount()));
+                        b.getEventCity(), b.getQuantity(), b.getSeats(), b.getCategoryName(),
+                        b.getTotalAmount()));
             });
         } catch (DataIntegrityViolationException e) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
@@ -212,13 +214,37 @@ public class BookingService {
     }
 
     /** CatalogClient répond sans prix quand l'événement est introuvable ou le catalogue indisponible. */
-    private static EventSnapshot snapshot(Long eventId, Map<String, Object> event) {
-        if (event == null || !(event.get("price") instanceof Number price)) {
+    private static EventSnapshot snapshot(CreateBookingRequest request, Map<String, Object> event) {
+        Map<?, ?> category = category(request.category(), event);
+        Object price = category != null ? category.get("price") : event == null ? null : event.get("price");
+        if (!(price instanceof Number)) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     "Événement introuvable ou catalogue indisponible");
         }
-        return new EventSnapshot(eventId, (String) event.get("title"), eventDate(event), (String) event.get("city"),
-                new BigDecimal(price.toString()));
+        return new EventSnapshot(request.eventId(), (String) event.get("title"), eventDate(event),
+                (String) event.get("city"), new BigDecimal(price.toString()),
+                category == null ? null : (String) category.get("code"),
+                category == null ? null : (String) category.get("name"));
+    }
+
+    /**
+     * Catégorie demandée, ou l'unique catégorie de l'événement si le client n'en précise pas.
+     *
+     * @return null si le catalogue n'en donne aucune : le prix est alors celui de l'événement
+     */
+    private static Map<?, ?> category(String code, Map<String, Object> event) {
+        if (event == null || !(event.get("ticketCategories") instanceof List<?> categories) || categories.isEmpty()) {
+            return null;
+        }
+        if (code == null && categories.size() > 1) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choisissez une catégorie de billets");
+        }
+        return categories.stream()
+                .map(c -> (Map<?, ?>) c)
+                .filter(c -> code == null || code.equals(c.get("code")))
+                .findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "Catégorie de billets inconnue"));
     }
 
     /**

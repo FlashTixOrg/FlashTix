@@ -4,6 +4,12 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.security.authorization.AuthorizationManager;
+import org.springframework.security.authorization.AuthorizationDecision;
+import org.springframework.http.HttpMethod;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -23,17 +29,27 @@ import org.springframework.security.web.SecurityFilterChain;
 public class SecurityConfig {
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    public SecurityFilterChain securityFilterChain(HttpSecurity http,
+            @Value("${booking.catalog-client-id:catalog-service}") String catalog) throws Exception {
         http
             .csrf(csrf -> csrf.disable())
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/api/bookings/**").hasRole("CLIENT")
+                .requestMatchers(HttpMethod.PUT, "/internal/bookings/events/*/cancellation").access(calledBy(catalog))
+                .requestMatchers("/internal/**").denyAll()
                 .anyRequest().authenticated())
             .oauth2ResourceServer(oauth2 -> oauth2.jwt(jwt ->
                 jwt.jwtAuthenticationConverter(keycloakAuthenticationConverter())))
             .httpBasic(b -> b.disable());
         return http.build();
+    }
+
+    /** Jeton de service Keycloak (claim {@code azp}), comme pour Payment et Inventory. */
+    private static AuthorizationManager<RequestAuthorizationContext> calledBy(String clientId) {
+        return (authentication, context) -> new AuthorizationDecision(
+                authentication.get() instanceof JwtAuthenticationToken jwt
+                        && clientId.equals(jwt.getToken().getClaimAsString("azp")));
     }
 
     @Bean

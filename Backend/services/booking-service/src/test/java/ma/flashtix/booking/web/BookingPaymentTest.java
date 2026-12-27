@@ -26,6 +26,8 @@ import ma.flashtix.booking.client.PaymentGateway.PaymentRequest;
 import ma.flashtix.booking.client.WaitingRoomGateway;
 import ma.flashtix.booking.domain.Booking;
 import ma.flashtix.booking.domain.BookingRepository;
+import ma.flashtix.booking.domain.CancelledEventRepository;
+import ma.flashtix.booking.service.RefundService;
 import ma.flashtix.booking.domain.BookingStatus;
 import ma.flashtix.booking.domain.EventSnapshot;
 import ma.flashtix.booking.domain.PaymentOutcome;
@@ -51,6 +53,8 @@ class BookingPaymentTest {
 
     @Autowired private MockMvc mvc;
     @Autowired private BookingRepository repository;
+    @Autowired private CancelledEventRepository cancelledEvents;
+    @Autowired private RefundService refunds;
     @MockBean private CatalogClient catalog;
     @MockBean private WaitingRoomGateway waitingRoom;
     @MockBean private InventoryGateway inventory;
@@ -61,12 +65,13 @@ class BookingPaymentTest {
     @BeforeEach
     void setUp() {
         repository.deleteAll();
+        cancelledEvents.deleteAll();
         when(payment.pay(any())).thenReturn(PaymentOutcome.ACCEPTED);
     }
 
     private Booking saved(LocalDateTime createdAt) {
         return repository.save(new Booking("sara", "sara@test.com", "Sara",
-                new EventSnapshot(7L, "Concert", EVENT_DATE, "Tanger", new BigDecimal("150.50")), 2,
+                new EventSnapshot(7L, "Concert", EVENT_DATE, "Tanger", new BigDecimal("150.50"), "FOSSE", "Fosse"), 2,
                 List.of("A12", "A13"), createdAt));
     }
 
@@ -96,6 +101,7 @@ class BookingPaymentTest {
         assertThat(sent.eventDate()).isEqualTo(EVENT_DATE);
         assertThat(sent.eventCity()).isEqualTo("Tanger");
         assertThat(sent.seats()).containsExactly("A12", "A13");
+        assertThat(sent.category()).isEqualTo("Fosse");
         assertThat(repository.findById(b.getId()).orElseThrow().getStatus()).isEqualTo(BookingStatus.PENDING);
     }
 
@@ -184,5 +190,47 @@ class BookingPaymentTest {
         send("sara", b.getId(), "pay", "k1").andExpect(status().isServiceUnavailable());
         send("sara", b.getId(), "cancel", null).andExpect(status().isConflict());
         verify(inventory, never()).release(any());
+    }
+
+    private Booking confirmed() {
+        Booking b = saved(LocalDateTime.now());
+        b.confirm();
+        return repository.save(b);
+    }
+
+    private ResultActions one(Booking b) throws Exception {
+        return mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .get("/api/bookings/" + b.getId())
+                .with(jwt().jwt(j -> j.subject("sara")).authorities(new SimpleGrantedAuthority("ROLE_CLIENT"))));
+    }
+
+    private ResultActions cancelEvent(String azp) throws Exception {
+        return mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .put("/internal/bookings/events/7/cancellation")
+                .with(jwt().jwt(j -> j.subject("x").claim("azp", azp))
+                        .authorities(new SimpleGrantedAuthority("ROLE_CLIENT"))));
+    }
+
+    @Test
+    void cancelledEventClosesPaidBookingsAsRefunded() throws Exception {
+        Booking paid = confirmed();
+        Booking pending = saved(LocalDateTime.now());
+        one(paid).andExpect(jsonPath("$.ticketUsable").value(true));
+
+        cancelEvent("flashtix-frontend").andExpect(status().isForbidden());
+        one(paid).andExpect(jsonPath("$.status").value("CONFIRMED"));
+
+        cancelEvent("catalog-service").andExpect(status().isNoContent());
+        cancelEvent("catalog-service").andExpect(status().isNoContent());
+        one(paid).andExpect(jsonPath("$.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.refund").value("DONE"))
+                .andExpect(jsonPath("$.ticketUsable").value(false));
+        one(pending).andExpect(jsonPath("$.status").value("PENDING"));
+
+        // Confirmation Kafka arrivée après l'annulation : rattrapée par le job
+        Booking late = confirmed();
+        refunds.run();
+        one(late).andExpect(jsonPath("$.status").value("CANCELLED")).andExpect(jsonPath("$.refund").value("DONE"));
+        verify(payment, org.mockito.Mockito.never()).refund(any()); // Payment les a déjà remboursées lui-même
     }
 }

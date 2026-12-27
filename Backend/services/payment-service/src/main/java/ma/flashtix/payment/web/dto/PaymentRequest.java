@@ -23,5 +23,6 @@ public record PaymentRequest(
         String eventCity,
         @Min(1) @Max(4) int quantity,
         List<String> seats,
+        String category,
         @NotNull @PositiveOrZero BigDecimal amount) {
 }

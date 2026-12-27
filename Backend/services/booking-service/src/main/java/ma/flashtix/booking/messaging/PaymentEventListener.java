@@ -30,8 +30,9 @@ public class PaymentEventListener {
     public void onPaymentSucceeded(PaymentSucceededEvent event) {
         find(event.bookingId(), KafkaTopics.PAYMENT_SUCCEEDED).ifPresent(booking -> {
             if (!booking.confirm() && booking.getStatus() != BookingStatus.CONFIRMED) {
-                // Les places sont déjà libérées. Le remboursement (REMBOURSÉE) n'existe pas encore.
-                log.error("À REMBOURSER : commande {} payée (paiement {}) alors qu'elle est {}",
+                // Les places sont déjà libérées : RefundService demande le remboursement à Payment
+                booking.requestRefund();
+                log.warn("Commande {} payée (paiement {}) alors qu'elle est {}",
                         booking.getId(), event.paymentId(), booking.getStatus());
             }
         });

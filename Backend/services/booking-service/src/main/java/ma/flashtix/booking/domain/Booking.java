@@ -43,6 +43,9 @@ public class Booking {
     /** Début de l'événement ; null si le catalogue ne le donne pas. */
     private LocalDateTime eventDate;
     private String eventCity;
+    /** Catégorie de billets ; null si le catalogue n'en donne pas. */
+    private String categoryCode;
+    private String categoryName;
 
     @Column(nullable = false)
     private Integer quantity;
@@ -77,6 +80,13 @@ public class Booking {
     @Enumerated(EnumType.STRING)
     private PaymentOutcome paymentOutcome;
 
+    /**
+     * Null si rien n'est à rembourser. Colonne à part et non un statut de plus : ddl-auto ne met pas à jour
+     * la liste des statuts autorisés d'une table qui existe déjà.
+     */
+    @Enumerated(EnumType.STRING)
+    private RefundStatus refund;
+
     /** Réservé à JPA. */
     protected Booking() {}
 
@@ -104,6 +114,8 @@ public class Booking {
         this.eventTitle = event.title();
         this.eventDate = event.date();
         this.eventCity = event.city();
+        this.categoryCode = event.categoryCode();
+        this.categoryName = event.categoryName();
         this.quantity = quantity;
         this.seats = new ArrayList<>(seats);
         this.totalAmount = event.unitPrice().multiply(BigDecimal.valueOf(quantity));
@@ -120,6 +132,13 @@ public class Booking {
 
     /** @return false si la commande n'était plus PENDING (rien n'est modifié) */
     public boolean expire() { return leavePending(BookingStatus.EXPIRED); }
+
+    /** Payée alors qu'elle était déjà fermée. Sans effet si le remboursement est déjà demandé ou fait. */
+    public void requestRefund() {
+        if (refund == null) {
+            refund = RefundStatus.REQUESTED;
+        }
+    }
 
     public boolean isPayable(LocalDateTime now) {
         return status == BookingStatus.PENDING && !now.plus(MIN_TIME_TO_PAY).isAfter(expiresAt);
@@ -168,6 +187,8 @@ public class Booking {
     public String getEventTitle() { return eventTitle; }
     public LocalDateTime getEventDate() { return eventDate; }
     public String getEventCity() { return eventCity; }
+    public String getCategoryCode() { return categoryCode; }
+    public String getCategoryName() { return categoryName; }
     public Integer getQuantity() { return quantity; }
     public List<String> getSeats() { return List.copyOf(seats); }
     public BigDecimal getTotalAmount() { return totalAmount; }
@@ -176,4 +197,5 @@ public class Booking {
     public LocalDateTime getExpiresAt() { return expiresAt; }
     public boolean isPaymentStarted() { return paymentKey != null; }
     public PaymentOutcome getPaymentOutcome() { return paymentOutcome; }
+    public RefundStatus getRefund() { return refund; }
 }
