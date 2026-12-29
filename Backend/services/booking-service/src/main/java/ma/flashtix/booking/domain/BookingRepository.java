@@ -2,6 +2,7 @@ package ma.flashtix.booking.domain;
 
 import jakarta.persistence.LockModeType;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Limit;
@@ -87,4 +88,33 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
                                 or b.paymentOutcome = ma.flashtix.booking.domain.PaymentOutcome.ACCEPTED)))))
             """)
     long countActiveTickets(String clientId, Long eventId, LocalDateTime now);
+
+    @Query("""
+            select new ma.flashtix.booking.domain.EventSales(
+                b.eventId, sum(b.quantity), count(b), sum(b.totalAmount))
+            from Booking b
+            where b.eventId in :ids and b.status = ma.flashtix.booking.domain.BookingStatus.CONFIRMED
+            group by b.eventId
+            """)
+    List<EventSales> salesByEvent(Collection<Long> ids);
+
+    @Query("""
+            select new ma.flashtix.booking.domain.CategorySales(
+                b.eventId, b.categoryCode, max(b.categoryName), sum(b.quantity), sum(b.totalAmount))
+            from Booking b
+            where b.eventId in :ids and b.status = ma.flashtix.booking.domain.BookingStatus.CONFIRMED
+            group by b.eventId, b.categoryCode
+            order by sum(b.quantity) desc, b.categoryCode
+            """)
+    List<CategorySales> salesByCategory(Collection<Long> ids);
+
+    @Query("""
+            select new ma.flashtix.booking.domain.DailySales(b.eventId,
+                cast(coalesce(b.confirmedAt, b.createdAt) as LocalDate), sum(b.quantity))
+            from Booking b
+            where b.eventId in :ids and b.status = ma.flashtix.booking.domain.BookingStatus.CONFIRMED
+              and coalesce(b.confirmedAt, b.createdAt) >= :since
+            group by b.eventId, cast(coalesce(b.confirmedAt, b.createdAt) as LocalDate)
+            """)
+    List<DailySales> dailySales(Collection<Long> ids, LocalDateTime since);
 }

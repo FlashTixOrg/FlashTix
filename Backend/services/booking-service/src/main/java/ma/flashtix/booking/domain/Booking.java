@@ -66,6 +66,8 @@ public class Booking {
 
     @Column(nullable = false)
     private LocalDateTime createdAt;
+
+    private LocalDateTime confirmedAt;
     @Column(nullable = false)
     private LocalDateTime expiresAt;
 
@@ -125,7 +127,11 @@ public class Booking {
     }
 
     /** @return false si la commande n'était plus PENDING (rien n'est modifié) */
-    public boolean confirm() { return leavePending(BookingStatus.CONFIRMED); }
+    public boolean confirm() {
+        if (!leavePending(BookingStatus.CONFIRMED)) return false;
+        confirmedAt = LocalDateTime.now();
+        return true;
+    }
 
     /** @return false si la commande n'était plus PENDING (rien n'est modifié) */
     public boolean cancel() { return leavePending(BookingStatus.CANCELLED); }

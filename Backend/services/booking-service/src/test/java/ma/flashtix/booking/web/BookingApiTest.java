@@ -133,6 +133,21 @@ class BookingApiTest {
     }
 
     @Test
+    void salesCountOnlyConfirmedBookingsForTheRequestedEvent() {
+        Booking confirmed = saved("sara", 2, LocalDateTime.now());
+        confirmed.confirm();
+        repository.save(confirmed);
+        saved("sara", 1, LocalDateTime.now());
+
+        assertThat(repository.salesByEvent(List.of(7L))).singleElement().satisfies(sale -> {
+            assertThat(sale.ticketsSold()).isEqualTo(2);
+            assertThat(sale.reservations()).isEqualTo(1);
+            assertThat(sale.revenue()).isEqualByComparingTo("20.00");
+        });
+        assertThat(repository.salesByEvent(List.of(8L))).isEmpty();
+    }
+
+    @Test
     void refusesInvalidRequests() throws Exception {
         create("sara", "{\"eventId\":7,\"quantity\":5}").andExpect(status().isBadRequest());
         create("sara", "{\"eventId\":7}").andExpect(status().isBadRequest());

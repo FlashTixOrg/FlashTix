@@ -18,7 +18,19 @@ public interface EventRepository extends JpaRepository<Event, Long>, JpaSpecific
     @Query("select e from Event e where e.id = :id")
     Optional<Event> lockById(Long id);
 
+    @Query("select e.id from Event e where e.organizerId = :organizerId")
+    List<Long> findIdsByOrganizerId(String organizerId);
+
     List<Event> findByOrganizerIdOrderByEventDate(String organizerId);
+
+    @Query("""
+            select e from Event e
+            where e.status = ma.flashtix.catalog.domain.EventStatus.VENTES_OUVERTES
+              and e.eventDate > :now
+              and exists (select 1 from Event candidate join candidate.ticketCategories t
+                          where candidate.id = e.id and t.available > 0)
+            """)
+    List<Event> findAvailableForHero(LocalDateTime now);
 
     List<Event> findByStatusOrderBySalesOpenAt(EventStatus status);
 

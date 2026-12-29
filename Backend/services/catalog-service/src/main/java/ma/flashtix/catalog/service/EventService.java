@@ -1,7 +1,9 @@
 package ma.flashtix.catalog.service;
 
+import ma.flashtix.catalog.web.dto.EventSummary;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -71,6 +73,39 @@ public class EventService {
     @Transactional(readOnly = true)
     public List<EventDetail> findMine(String organizerId) {
         return events.findByOrganizerIdOrderByEventDate(organizerId).stream().map(EventDetail::of).toList();
+    }
+
+    public List<EventSummary> featured() {
+        List<Event> available = events.findAvailableForHero(LocalDateTime.now());
+        if (available.isEmpty()) return List.of();
+
+        Map<Long, Long> sold = new LinkedHashMap<>();
+        if (available.size() > 1) {
+            try {
+                booking.ranking(available.stream().map(Event::getId).toList())
+                        .forEach(row -> sold.put(row.eventId(), row.ticketsSold()));
+            } catch (org.springframework.web.client.RestClientException | IllegalStateException e) {
+                log.warn("Classement des événements indisponible : {}", e.getMessage());
+                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Classement indisponible", e);
+            }
+        }
+        return available.stream()
+                .sorted(Comparator.<Event>comparingLong(e -> sold.getOrDefault(e.getId(), 0L))
+                        .reversed().thenComparing(Event::getEventDate).thenComparing(Event::getId))
+                .limit(3)
+                .map(EventSummary::of)
+                .toList();
+    }
+
+    public List<BookingClient.Sales> sales(String organizerId) {
+        List<Long> ids = events.findIdsByOrganizerId(organizerId);
+        if (ids.isEmpty()) return List.of();
+        try {
+            return booking.sales(ids);
+        } catch (org.springframework.web.client.RestClientException | IllegalStateException e) {
+            log.warn("Statistiques Booking indisponibles : {}", e.getMessage());
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Statistiques indisponibles", e);
+        }
     }
 
     @Transactional(readOnly = true)

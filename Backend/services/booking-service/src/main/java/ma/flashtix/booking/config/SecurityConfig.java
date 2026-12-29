@@ -37,6 +37,7 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/api/bookings/**").hasRole("CLIENT")
                 .requestMatchers(HttpMethod.PUT, "/internal/bookings/events/*/cancellation").access(calledBy(catalog))
+                .requestMatchers(HttpMethod.POST, "/internal/bookings/sales", "/internal/bookings/sales/ranking").access(calledBy(catalog))
                 .requestMatchers("/internal/**").denyAll()
                 .anyRequest().authenticated())
             .oauth2ResourceServer(oauth2 -> oauth2.jwt(jwt ->

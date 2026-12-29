@@ -1,8 +1,10 @@
 package ma.flashtix.catalog.web;
 
+import ma.flashtix.catalog.web.dto.EventSummary;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.List;
+import ma.flashtix.catalog.client.BookingClient.Sales;
 import ma.flashtix.catalog.service.EventSearch;
 import ma.flashtix.catalog.service.EventService;
 import ma.flashtix.catalog.web.dto.EventDetail;
@@ -42,12 +44,22 @@ public class EventController {
         return search.search(filter);
     }
 
+    @GetMapping("/featured")
+    public List<EventSummary> featured() {
+        return events.featured();
+    }
+
     @GetMapping("/{id}")
     public EventDetail find(@PathVariable Long id, @AuthenticationPrincipal Jwt jwt, HttpServletRequest request) {
         return events.find(id, jwt == null ? null : jwt.getSubject(), request.isUserInRole("ADMIN"));
     }
 
     // --- Organisateur ---
+
+    @GetMapping("/mine/sales")
+    public List<Sales> sales(@AuthenticationPrincipal Jwt jwt) {
+        return events.sales(jwt.getSubject());
+    }
 
     @GetMapping("/mine")
     public List<EventDetail> findMine(@AuthenticationPrincipal Jwt jwt) {
