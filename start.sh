@@ -80,6 +80,10 @@ start_service() {
     (
         cd "$BACKEND_DIR/$module"
         export CONFIG_REPO="$BACKEND_DIR/config-repo"
+        # Les services lancés sur le même Mac se joignent via la boucle locale.
+        export EUREKA_INSTANCE_HOSTNAME="${EUREKA_INSTANCE_HOSTNAME:-localhost}"
+        export EUREKA_INSTANCE_IP_ADDRESS="${EUREKA_INSTANCE_IP_ADDRESS:-127.0.0.1}"
+        export EUREKA_INSTANCE_PREFER_IP_ADDRESS="${EUREKA_INSTANCE_PREFER_IP_ADDRESS:-true}"
         exec nohup java -Xmx192m -Xss512k -XX:+UseSerialGC \
             -cp "target/classes:$(cat target/cp.txt)" "$main_class"
     ) >"$log_file" 2>&1 < /dev/null &

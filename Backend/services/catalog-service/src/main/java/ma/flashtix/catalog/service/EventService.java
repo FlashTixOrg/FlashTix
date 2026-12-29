@@ -59,9 +59,12 @@ public class EventService {
     /** Un événement non public n'est montré qu'à son organisateur et aux administrateurs ; 404 pour les autres. */
     @Transactional(readOnly = true)
     public EventDetail find(Long id, String userId, boolean admin) {
+        return EventDetail.of(visibleEvent(id, userId, admin));
+    }
+
+    Event visibleEvent(Long id, String userId, boolean admin) {
         return events.findById(id)
                 .filter(e -> e.isVisible() || admin || (userId != null && userId.equals(e.getOrganizerId())))
-                .map(EventDetail::of)
                 .orElseThrow(EventService::notFound);
     }
 
@@ -85,12 +88,17 @@ public class EventService {
 
     @Transactional
     public EventDetail update(String organizerId, Long id, EventRequest request) {
+        Event event = editableDraft(organizerId, id);
+        describe(event, request);
+        return EventDetail.of(events.saveAndFlush(event));
+    }
+
+    Event editableDraft(String organizerId, Long id) {
         Event event = owned(organizerId, id);
         if (event.getStatus() != EventStatus.BROUILLON) {
             throw conflict("Seul un brouillon peut être modifié");
         }
-        describe(event, request);
-        return EventDetail.of(events.saveAndFlush(event));
+        return event;
     }
 
     @Transactional
@@ -148,7 +156,7 @@ public class EventService {
 
     private void createStock(Event event) {
         List<StockCategory> plan = event.getTicketCategories().stream()
-                .map(c -> new StockCategory(c.getCode(), c.getCapacity())).toList();
+                .map(c -> new StockCategory(c.getCode(), c.getCapacity(), c.getSeats())).toList();
         try {
             inventory.createStock(event.getId(), plan);
         } catch (HttpClientErrorException.Conflict e) {
@@ -180,12 +188,31 @@ public class EventService {
         if (!r.ticketCategories().stream().allMatch(c -> codes.add(c.code()))) {
             errors.put("ticketCategories", "chaque code doit être unique");
         }
+        validateSeatPlan(r.ticketCategories(), errors);
         if (!errors.isEmpty()) {
             throw new InvalidEventException(errors);
         }
         event.describe(r.title().trim(), r.description(), r.category(), r.city().trim(), r.venue().trim(),
                 r.eventDate(), r.salesOpenAt(), r.flashSale(), r.ticketCategories().stream()
-                        .map(c -> new TicketCategory(c.code(), c.name(), c.price(), c.capacity())).toList());
+                        .map(c -> new TicketCategory(c.code(), c.name(), c.price(), c.capacity(), c.seats())).toList());
+    }
+
+    private static void validateSeatPlan(List<EventRequest.Ticket> categories, Map<String, String> errors) {
+        Set<String> seats = new HashSet<>();
+        for (int index = 0; index < categories.size(); index++) {
+            EventRequest.Ticket category = categories.get(index);
+            if (category.seats().isEmpty()) {
+                continue;
+            }
+            String field = "ticketCategories[" + index + "].seats";
+            if (category.seats().size() != category.capacity()) {
+                errors.put(field, "Le nombre de numéros doit correspondre au nombre de places du tarif.");
+                continue;
+            }
+            if (!category.seats().stream().allMatch(seat -> !seat.startsWith("@ga:") && seats.add(seat))) {
+                errors.put(field, "Chaque numéro doit être unique dans l’événement et sans préfixe @ga:.");
+            }
+        }
     }
 
     /** Un brouillon a pu vieillir depuis sa création. */

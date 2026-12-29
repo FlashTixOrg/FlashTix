@@ -34,6 +34,18 @@ class ServiceClientsTest {
     }
 
     @Test
+    void sendsNumberedSeatsInTheStockPlan() {
+        server.expect(requestTo("http://inventory-service/internal/inventory/events/7/stock"))
+                .andExpect(method(HttpMethod.PUT))
+                .andExpect(content().json("""
+                        {"categories":[{"code":"VIP","capacity":2,"seats":["A1","A2"]}]}
+                        """, true))
+                .andRespond(withStatus(HttpStatus.NO_CONTENT));
+        new InventoryClient(builder).createStock(7L, List.of(new StockCategory("VIP", 2, List.of("A1", "A2"))));
+        server.verify();
+    }
+
+    @Test
     void readsAvailability() {
         server.expect(requestTo("http://inventory-service/internal/inventory/events/7/availability"))
                 .andRespond(withSuccess("""

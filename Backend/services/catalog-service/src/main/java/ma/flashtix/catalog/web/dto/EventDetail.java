@@ -15,17 +15,18 @@ import ma.flashtix.catalog.domain.EventStatus;
  */
 public record EventDetail(Long id, String title, String description, EventCategory category, String city, String venue,
                           LocalDateTime eventDate, LocalDateTime salesOpenAt, boolean flashSale, EventStatus status,
-                          String reason, Integer capacity, BigDecimal price, List<Ticket> ticketCategories) {
+                          String reason, Integer capacity, BigDecimal price, List<Ticket> ticketCategories,
+                          String coverPhotoUrl) {
 
     /** @param available places restantes, à titre indicatif ; null tant que l'événement n'est pas publié */
-    public record Ticket(String code, String name, BigDecimal price, int capacity, Long available) {
+    public record Ticket(String code, String name, BigDecimal price, int capacity, Long available, List<String> seats) {
     }
 
     public static EventDetail of(Event e) {
         return new EventDetail(e.getId(), e.getTitle(), e.getDescription(), e.getCategory(), e.getCity(), e.getVenue(),
                 e.getEventDate(), e.getSalesOpenAt(), e.isFlashSale(), e.getStatus(), e.getReason(), e.getCapacity(),
                 e.getSinglePrice(), e.getTicketCategories().stream()
-                        .map(c -> new Ticket(c.getCode(), c.getName(), c.getPrice(), c.getCapacity(), c.getAvailable()))
-                        .toList());
+                        .map(c -> new Ticket(c.getCode(), c.getName(), c.getPrice(), c.getCapacity(), c.getAvailable(), c.getSeats()))
+                        .toList(), e.getCoverPhotoUrl());
     }
 }

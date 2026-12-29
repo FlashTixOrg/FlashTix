@@ -19,6 +19,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.hibernate.annotations.Formula;
 
 /** Chaque changement de statut passe par une méthode, qui renvoie false si le statut actuel ne le permet pas. */
 @Entity
@@ -50,6 +51,9 @@ public class Event {
     private EventStatus status;
     /** Motif du refus ou de la suspension par l'administrateur. */
     private String reason;
+
+    @Formula("exists (select 1 from event_photos cover where cover.event_id = id)")
+    private boolean hasCoverPhoto;
 
     private Integer capacity;
     /** Prix le plus bas, pour la liste. */
@@ -87,6 +91,10 @@ public class Event {
         this.ticketCategories.addAll(tickets);
         this.capacity = tickets.stream().mapToInt(TicketCategory::getCapacity).sum();
         this.minPrice = tickets.stream().map(TicketCategory::getPrice).min(BigDecimal::compareTo).orElseThrow();
+    }
+
+    public String getCoverPhotoUrl() {
+        return hasCoverPhoto ? "/api/events/" + id + "/photo" : null;
     }
 
     public boolean submit() {

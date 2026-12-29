@@ -34,6 +34,7 @@ import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.test.context.EmbeddedKafka;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 
 /** Du message Kafka à l'email, avec un Kafka embarqué et un JavaMailSender simulé. */
 @SpringBootTest(properties = {
@@ -57,6 +58,9 @@ class NotificationFlowTest {
     /** Pas de Redis ici : voir ReminderTest. */
     @MockBean
     ReminderStore reminders;
+
+    @MockBean
+    JwtDecoder jwtDecoder;
 
     @BeforeEach
     void setUp() {

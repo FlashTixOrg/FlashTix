@@ -32,6 +32,13 @@ public record EventRequest(
             @NotNull @Pattern(regexp = "[A-Za-z0-9_-]{1,64}") String code,
             @NotBlank @Size(max = 100) String name,
             @NotNull @Positive @Digits(integer = 8, fraction = 2) BigDecimal price,
-            @Min(1) @Max(100_000) int capacity) {
+            @Min(1) @Max(100_000) int capacity,
+            @Size(max = 100_000) List<@NotBlank @Size(max = 255) String> seats) {
+
+        public Ticket {
+            seats = seats == null ? List.of() : seats.stream()
+                    .map(seat -> seat == null ? null : seat.strip())
+                    .toList();
+        }
     }
 }

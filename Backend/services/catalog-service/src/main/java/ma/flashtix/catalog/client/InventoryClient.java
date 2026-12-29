@@ -1,5 +1,6 @@
 package ma.flashtix.catalog.client;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -13,7 +14,11 @@ import org.springframework.web.client.RestClient;
 @Component
 public class InventoryClient {
 
-    public record StockCategory(String code, int capacity) {
+    public record StockCategory(String code, int capacity, @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> seats) {
+        public StockCategory(String code, int capacity) {
+            this(code, capacity, List.of());
+        }
+
     }
 
     private record StockPlan(List<StockCategory> categories) {

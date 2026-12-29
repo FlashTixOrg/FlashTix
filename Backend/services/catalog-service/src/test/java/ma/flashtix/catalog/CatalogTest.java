@@ -13,17 +13,23 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import javax.imageio.ImageIO;
 import ma.flashtix.catalog.client.BookingClient;
 import ma.flashtix.catalog.client.InventoryClient;
 import ma.flashtix.catalog.client.InventoryClient.StockCategory;
@@ -39,7 +45,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.http.HttpMethod;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -79,6 +87,79 @@ class CatalogTest {
         }
         call(post("/api/organizers/org1/approve"), ADMIN, null).andExpect(status().isOk());
         call(post("/api/organizers/org2/approve"), ADMIN, null).andExpect(status().isOk());
+    }
+
+    @Test
+    void coverPhotoIsStoredAndFollowsDraftOwnershipAndVisibility() throws Exception {
+        long id = create("Concert avec photo", "Rabat", TWO_PRICES);
+        String photoPath = "/api/events/" + id + "/photo";
+        var output = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(8, 6, BufferedImage.TYPE_INT_RGB), "png", output);
+        byte[] png = output.toByteArray();
+        var photo = new MockMultipartFile("photo", "cover.png", "image/png", png);
+        var invalid = new MockMultipartFile("photo", "invalid.png", "image/png", new byte[]{1, 2, 3});
+
+        api.perform(multipart(HttpMethod.PUT, photoPath).file(photo).with(OTHER))
+                .andExpect(status().isForbidden());
+        api.perform(multipart(HttpMethod.PUT, photoPath).file(invalid).with(OWNER))
+                .andExpect(status().isUnsupportedMediaType());
+        api.perform(multipart(HttpMethod.PUT, photoPath).file(photo).with(OWNER))
+                .andExpect(status().isNoContent());
+
+        assertThat(db.queryForObject("select data from event_photos where event_id = ?", byte[].class, id))
+                .isEqualTo(png);
+        api.perform(get(photoPath)).andExpect(status().isNotFound());
+        api.perform(get(photoPath).with(OTHER)).andExpect(status().isNotFound());
+        api.perform(get(photoPath).with(ADMIN)).andExpect(status().isOk());
+        api.perform(get(photoPath).with(OWNER)).andExpect(status().isOk())
+                .andExpect(content().contentType("image/png")).andExpect(content().bytes(png));
+
+        api.perform(delete(photoPath).with(OWNER)).andExpect(status().isNoContent());
+        api.perform(get(photoPath).with(OWNER)).andExpect(status().isNotFound());
+        api.perform(multipart(HttpMethod.PUT, photoPath).file(photo).with(OWNER))
+                .andExpect(status().isNoContent());
+        call(post("/api/events/" + id + "/submit"), OWNER, null).andExpect(status().isOk());
+        call(post("/api/events/" + id + "/approve"), ADMIN, null).andExpect(status().isOk());
+        api.perform(get(photoPath)).andExpect(status().isOk()).andExpect(content().bytes(png));
+        api.perform(get("/api/events/" + id)).andExpect(jsonPath("$.coverPhotoUrl").value(photoPath));
+        api.perform(get("/api/events")).andExpect(jsonPath("$.events[0].coverPhotoUrl").value(photoPath));
+        api.perform(delete(photoPath).with(OWNER)).andExpect(status().isConflict());
+    }
+
+    @Test
+    void numberedSeatsSurviveEditAndReachInventoryOnPublication() throws Exception {
+        String original = """
+                [{"code":"VIP","name":"VIP","price":800,"capacity":2,"seats":[" A1 ","A2"]},
+                 {"code":"FOSSE","name":"Fosse","price":150,"capacity":90}]
+                """;
+        long id = create("Concert numéroté", "Rabat", original);
+        call(get("/api/events/mine"), OWNER, null)
+                .andExpect(jsonPath("$[0].ticketCategories[0].seats[0]").value("A1"));
+        String edited = original.replace("A2", "A3");
+        call(put("/api/events/" + id), OWNER, body("Concert numéroté", "Rabat", edited))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ticketCategories[0].seats[1]").value("A3"));
+        call(post("/api/events/" + id + "/submit"), OWNER, null).andExpect(status().isOk());
+        call(post("/api/events/" + id + "/approve"), ADMIN, null).andExpect(status().isOk());
+        verify(inventory).createStock(id, List.of(new StockCategory("VIP", 2, List.of("A1", "A3")),
+                new StockCategory("FOSSE", 90)));
+    }
+
+    @Test
+    void rejectsIncompletePlansAndDuplicateSeatsAcrossCategories() throws Exception {
+        String incomplete = """
+                [{"code":"VIP","name":"VIP","price":800,"capacity":2,"seats":["A1"]}]
+                """;
+        call(post("/api/events"), OWNER, body("Plan incomplet", "Rabat", incomplete))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors['ticketCategories[0].seats']").exists());
+        String duplicate = """
+                [{"code":"VIP","name":"VIP","price":800,"capacity":1,"seats":["A1"]},
+                 {"code":"STANDARD","name":"Standard","price":150,"capacity":1,"seats":[" A1 "]}]
+                """;
+        call(post("/api/events"), OWNER, body("Plan doublon", "Rabat", duplicate))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors['ticketCategories[1].seats']").exists());
     }
 
     @Test

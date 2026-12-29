@@ -65,7 +65,7 @@ public class BookingController {
         return bookingService.pay(client(jwt), id, idempotencyKey);
     }
 
-    private static Client client(Jwt jwt) {
+    static Client client(Jwt jwt) {
         String name = jwt.getClaimAsString("name");
         return new Client(jwt.getSubject(), jwt.getClaimAsString("email"),
                 name != null ? name : jwt.getClaimAsString("preferred_username"));

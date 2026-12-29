@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -23,6 +24,7 @@ import ma.flashtix.booking.client.CatalogClient;
 import ma.flashtix.booking.client.InventoryGateway;
 import ma.flashtix.booking.client.PaymentGateway;
 import ma.flashtix.booking.client.WaitingRoomGateway;
+import ma.flashtix.booking.client.feign.TicketQrClient;
 import ma.flashtix.booking.config.SecurityConfig;
 import ma.flashtix.booking.domain.Booking;
 import ma.flashtix.booking.domain.BookingRepository;
@@ -56,6 +58,7 @@ class BookingApiTest {
     @MockBean private PaymentGateway payment;
     @MockBean private TicketLimitLock limitLock; // fonction propre à PostgreSQL, absente de H2
     @MockBean private JwtDecoder jwtDecoder;
+    @MockBean private TicketQrClient ticketQr;
 
     @BeforeEach
     void setUp() {
@@ -104,6 +107,29 @@ class BookingApiTest {
     void requiresTokenAndClientRole() throws Exception {
         mvc.perform(get("/api/bookings/me")).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/bookings/me").with(user("org", "ORGANIZER"))).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void onlyTheOwnerCanGetAnExistingConfirmedTicketQr() throws Exception {
+        Booking booking = saved("sara", 2, LocalDateTime.now());
+        String path = "/api/bookings/" + booking.getId() + "/tickets/";
+        mvc.perform(get(path + "1/qr").with(user("sara", "CLIENT")))
+                .andExpect(status().isConflict());
+        booking.confirm();
+        repository.save(booking);
+        mvc.perform(get(path + "2/qr")).andExpect(status().isUnauthorized());
+        mvc.perform(get(path + "2/qr").with(user("ahmed", "CLIENT")))
+                .andExpect(status().isNotFound());
+        mvc.perform(get(path + "3/qr").with(user("sara", "CLIENT")))
+                .andExpect(status().isNotFound());
+        verify(ticketQr, never()).ticketQr(anyLong(), anyLong(), anyInt());
+
+        byte[] png = {1, 2, 3};
+        when(ticketQr.ticketQr(booking.getId(), 7L, 2)).thenReturn(png);
+        mvc.perform(get(path + "2/qr").with(user("sara", "CLIENT")))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType(MediaType.IMAGE_PNG))
+                .andExpect(content().bytes(png));
     }
 
     @Test

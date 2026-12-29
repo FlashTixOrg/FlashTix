@@ -57,7 +57,7 @@ public class NotificationService {
             for (int i = 0; i < tickets.size(); i++) {
                 TicketInfo t = tickets.get(i);
                 String cid = "qr-" + i;
-                images.add(new EmailSender.InlineImage(cid, qrCodes.png(signer.sign(t.ticketId(), bookingId, e.eventId()))));
+                images.add(new EmailSender.InlineImage(cid, ticketQr(t.ticketId(), bookingId, e.eventId())));
                 views.add(new TicketView(t.ticketId(), t.seat(), t.category(), t.price(), cid));
             }
             String html = render("email/confirmation", Map.of(
@@ -73,6 +73,10 @@ public class NotificationService {
             emailSender.send(e.clientEmail(),
                     "Vos billets FlashTix – " + orDefault(e.eventTitle(), "commande n° " + bookingId), html, images);
         });
+    }
+
+    public byte[] ticketQr(String ticketId, long bookingId, Long eventId) {
+        return qrCodes.png(signer.sign(ticketId, bookingId, eventId));
     }
 
     public void sendPaymentFailed(PaymentFailedEvent e) {
