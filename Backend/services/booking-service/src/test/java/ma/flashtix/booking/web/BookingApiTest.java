@@ -285,6 +285,25 @@ class BookingApiTest {
     }
 
     @Test
+    void aBookingEndsTheTurnButARefusalKeepsIt() throws Exception {
+        String body = "{\"eventId\":7,\"quantity\":1,\"entryToken\":\"ok\"}";
+        when(catalog.getEvent(7L)).thenReturn(Map.of("id", 7, "title", "Concert", "price", 150.5,
+                "status", "VENTES_OUVERTES", "flashSale", true));
+        when(inventory.hold(anyLong(), anyLong(), anyInt(), any(), any())).thenReturn(false);
+        create("sara", body).andExpect(status().isConflict());
+        verify(waitingRoom, never()).endTurn(any());
+
+        when(inventory.hold(anyLong(), anyLong(), anyInt(), any(), any())).thenReturn(true);
+        create("sara", body).andExpect(status().isCreated());
+        verify(waitingRoom).endTurn(7L);
+
+        when(catalog.getEvent(8L)).thenReturn(Map.of("id", 8, "title", "Match", "price", 60,
+                "status", "VENTES_OUVERTES", "flashSale", false));
+        create("sara", "{\"eventId\":8,\"quantity\":1}").andExpect(status().isCreated());
+        verify(waitingRoom, never()).endTurn(8L);
+    }
+
+    @Test
     void bookingIsRefusedUntilSalesOpen() throws Exception {
         String body = "{\"eventId\":7,\"quantity\":1}";
         when(catalog.getEvent(7L)).thenReturn(Map.of("id", 7, "title", "Concert", "price", 150.5));

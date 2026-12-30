@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import ma.flashtix.waitingroom.client.FlashSales;
 import ma.flashtix.waitingroom.config.WaitingRoomProperties;
 import ma.flashtix.waitingroom.web.dto.QueueStatsResponse;
 import ma.flashtix.waitingroom.web.dto.QueueStatusResponse;
@@ -31,6 +32,7 @@ public class WaitingRoomService {
 
     private static final Logger log = LoggerFactory.getLogger(WaitingRoomService.class);
 
+    private final FlashSales flashSales;
     private final StringRedisTemplate redis;
     @SuppressWarnings("rawtypes")
     private final RedisScript<List> joinQueueScript;
@@ -40,11 +42,13 @@ public class WaitingRoomService {
     private final Clock clock;
 
     @SuppressWarnings("rawtypes")
-    public WaitingRoomService(StringRedisTemplate redis,
+    public WaitingRoomService(FlashSales flashSales,
+                              StringRedisTemplate redis,
                               RedisScript<List> joinQueueScript,
                               RedisScript<List> admitBatchScript,
                               WaitingRoomProperties props,
                               Clock clock) {
+        this.flashSales = flashSales;
         this.redis = redis;
         this.joinQueueScript = joinQueueScript;
         this.admitBatchScript = admitBatchScript;
@@ -52,8 +56,12 @@ public class WaitingRoomService {
         this.clock = clock;
     }
 
-    /** Inscrit le client en fin de file, ou renvoie sa situation actuelle s'il y est déjà. */
+    /**
+     * Inscrit le client en fin de file, ou renvoie sa situation actuelle s'il y est déjà.
+     * Seules les ventes flash ouvertes ont une file.
+     */
     public QueueStatusResponse join(long eventId, String clientId) {
+        flashSales.requireOpen(eventId);
         List<?> result = redis.execute(joinQueueScript,
                 List.of(QueueKeys.queue(eventId), QueueKeys.arrivalCounter(eventId),
                         QueueKeys.admitted(eventId, clientId), QueueKeys.ACTIVE_EVENTS),

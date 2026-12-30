@@ -19,8 +19,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.server.ResponseStatusException;
 
 @WebMvcTest(controllers = WaitingRoomController.class, properties = {
         "spring.cloud.config.enabled=false", "eureka.client.enabled=false"})
@@ -50,6 +52,18 @@ class WaitingRoomControllerTest {
                 .andExpect(jsonPath("$.position").value(4532));
 
         verify(waitingRoom).join(42, "sara-sub");
+    }
+
+    @Test
+    void refusalReasonIsReadable() throws Exception {
+        when(waitingRoom.join(42, "sara")).thenThrow(
+                new ResponseStatusException(HttpStatus.CONFLICT, "Les ventes ne sont pas ouvertes"));
+
+        mvc.perform(post("/api/queue/42/join").with(jwt()
+                        .jwt(j -> j.subject("sara").claim("realm_access", Map.of("roles", List.of("CLIENT"))))
+                        .authorities(SecurityConfig::keycloakRoles)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("Les ventes ne sont pas ouvertes"));
     }
 
     @Test

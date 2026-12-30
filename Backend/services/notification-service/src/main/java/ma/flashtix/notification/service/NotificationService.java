@@ -36,15 +36,18 @@ public class NotificationService {
     private final TemplateEngine templates;
     private final TicketSigner signer;
     private final QrCodeGenerator qrCodes;
+    private final TicketPdfGenerator ticketPdfs;
     private final ProcessedEvents processed;
     private final NotificationProperties props;
 
     public NotificationService(EmailSender emailSender, TemplateEngine templates, TicketSigner signer,
-                               QrCodeGenerator qrCodes, ProcessedEvents processed, NotificationProperties props) {
+                               QrCodeGenerator qrCodes, TicketPdfGenerator ticketPdfs, ProcessedEvents processed,
+                               NotificationProperties props) {
         this.emailSender = emailSender;
         this.templates = templates;
         this.signer = signer;
         this.qrCodes = qrCodes;
+        this.ticketPdfs = ticketPdfs;
         this.processed = processed;
         this.props = props;
     }
@@ -54,25 +57,45 @@ public class NotificationService {
             List<TicketInfo> tickets = ticketsOf(e);
             List<TicketView> views = new ArrayList<>();
             List<EmailSender.InlineImage> images = new ArrayList<>();
+            List<TicketPdfGenerator.Ticket> pages = new ArrayList<>();
             for (int i = 0; i < tickets.size(); i++) {
                 TicketInfo t = tickets.get(i);
                 String cid = "qr-" + i;
-                images.add(new EmailSender.InlineImage(cid, ticketQr(t.ticketId(), bookingId, e.eventId())));
+                byte[] qr = ticketQr(t.ticketId(), bookingId, e.eventId());
+                images.add(new EmailSender.InlineImage(cid, qr));
                 views.add(new TicketView(t.ticketId(), t.seat(), t.category(), t.price(), cid));
+                pages.add(new TicketPdfGenerator.Ticket(t.ticketId(), t.category(), t.seat(),
+                        t.price() == null ? null : t.price() + " " + orDefault(e.currency(), "MAD"), qr));
             }
-            String html = render("email/confirmation", Map.of(
-                    "name", displayName(e.clientName()),
-                    "bookingId", bookingId,
-                    "eventTitle", orDefault(e.eventTitle(), "votre événement"),
-                    "eventDate", formatDate(e.eventDate()),
-                    "venue", orDefault(e.venue(), ""),
-                    "amount", e.amount() == null ? "" : e.amount(),
-                    "currency", orDefault(e.currency(), "MAD"),
-                    "tickets", views,
-                    "ticketsUrl", props.frontendUrl() + "/tickets"));
+            List<EmailSender.Attachment> attachments = ticketsPdf(bookingId, e, pages);
+            String html = render("email/confirmation", Map.ofEntries(
+                    Map.entry("name", displayName(e.clientName())),
+                    Map.entry("bookingId", bookingId),
+                    Map.entry("eventTitle", orDefault(e.eventTitle(), "votre événement")),
+                    Map.entry("eventDate", formatDate(e.eventDate())),
+                    Map.entry("venue", orDefault(e.venue(), "")),
+                    Map.entry("amount", e.amount() == null ? "" : e.amount()),
+                    Map.entry("currency", orDefault(e.currency(), "MAD")),
+                    Map.entry("tickets", views),
+                    Map.entry("pdfAttached", !attachments.isEmpty()),
+                    Map.entry("ticketsUrl", bookingUrl(bookingId))));
             emailSender.send(e.clientEmail(),
-                    "Vos billets FlashTix – " + orDefault(e.eventTitle(), "commande n° " + bookingId), html, images);
+                    "Vos billets FlashTix – " + orDefault(e.eventTitle(), "commande n° " + bookingId), html, images,
+                    attachments);
         });
+    }
+
+    /** Un PDF impossible à générer ne doit pas priver le client de son email : les QR codes y sont déjà. */
+    private List<EmailSender.Attachment> ticketsPdf(Long bookingId, PaymentSucceededEvent e,
+                                                    List<TicketPdfGenerator.Ticket> tickets) {
+        try {
+            byte[] pdf = ticketPdfs.generate(bookingId, orDefault(e.eventTitle(), "Votre événement"),
+                    formatDate(e.eventDate()), e.venue(), tickets);
+            return List.of(new EmailSender.Attachment("flashtix-billets-" + bookingId + ".pdf", pdf));
+        } catch (RuntimeException ex) {
+            log.error("PDF des billets impossible pour la commande {} : email envoyé sans pièce jointe", bookingId, ex);
+            return List.of();
+        }
     }
 
     public byte[] ticketQr(String ticketId, long bookingId, Long eventId) {
@@ -87,7 +110,7 @@ public class NotificationService {
                     "eventTitle", orDefault(e.eventTitle(), "votre événement"),
                     "reason", orDefault(e.reason(), ""),
                     "eventUrl", eventUrl(e.eventId())));
-            emailSender.send(e.clientEmail(), "Échec du paiement – commande n° " + bookingId, html, List.of());
+            emailSender.send(e.clientEmail(), "Échec du paiement – commande n° " + bookingId, html);
         });
     }
 
@@ -100,7 +123,7 @@ public class NotificationService {
                     "amount", e.amount() == null ? "" : e.amount(),
                     "currency", orDefault(e.currency(), "MAD"),
                     "reason", orDefault(e.reason(), "")));
-            emailSender.send(e.clientEmail(), "Remboursement – commande n° " + bookingId, html, List.of());
+            emailSender.send(e.clientEmail(), "Remboursement – commande n° " + bookingId, html);
         });
     }
 
@@ -116,7 +139,7 @@ public class NotificationService {
                     "eventTitle", orDefault(e.eventTitle(), "votre événement"),
                     "seats", e.seats() == null ? List.of() : e.seats(),
                     "eventUrl", eventUrl(e.eventId())));
-            emailSender.send(e.clientEmail(), "Réservation expirée – commande n° " + bookingId, html, List.of());
+            emailSender.send(e.clientEmail(), "Réservation expirée – commande n° " + bookingId, html);
         });
     }
 
@@ -127,9 +150,9 @@ public class NotificationService {
                     "eventTitle", orDefault(e.eventTitle(), "votre événement"),
                     "eventDate", formatDate(e.eventDate()),
                     "venue", orDefault(e.venue(), ""),
-                    "ticketsUrl", props.frontendUrl() + "/tickets"));
+                    "ticketsUrl", bookingUrl(bookingId)));
             emailSender.send(e.clientEmail(), "Rappel : " + orDefault(e.eventTitle(), "votre événement") + " approche",
-                    html, List.of());
+                    html);
         });
     }
 
@@ -177,6 +200,10 @@ public class NotificationService {
 
     private String eventUrl(Long eventId) {
         return eventId == null ? props.frontendUrl() : props.frontendUrl() + "/events/" + eventId;
+    }
+
+    private String bookingUrl(Long bookingId) {
+        return props.frontendUrl() + "/bookings/" + bookingId;
     }
 
     private static String formatDate(LocalDateTime date) {

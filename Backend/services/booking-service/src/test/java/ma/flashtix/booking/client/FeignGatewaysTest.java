@@ -1,6 +1,7 @@
 package ma.flashtix.booking.client;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -112,6 +113,16 @@ class FeignGatewaysTest {
         assertThat(CALLS).hasSize(2);
         reply(500, "");
         assertStatus(HttpStatus.SERVICE_UNAVAILABLE, () -> waitingRoom.isAdmitted("t-1", 7L));
+    }
+
+    @Test
+    void endingTheTurnNeverFailsTheBooking() {
+        reply(204, "");
+        waitingRoom.endTurn(7L);
+        assertThat(CALLS).containsExactly(new Call("DELETE", "/api/queue/7", "Bearer jeton-de-sara", ""));
+
+        reply(500, "");
+        assertThatCode(() -> waitingRoom.endTurn(7L)).doesNotThrowAnyException();
     }
 
     @Test

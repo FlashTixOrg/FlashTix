@@ -6,6 +6,7 @@ import static org.mockito.Mockito.mock;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
+import ma.flashtix.waitingroom.client.FlashSales;
 import ma.flashtix.waitingroom.config.WaitingRoomProperties;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -15,7 +16,7 @@ class WaitEstimateTest {
 
     @SuppressWarnings("unchecked")
     private final WaitingRoomService service = new WaitingRoomService(
-            mock(StringRedisTemplate.class), mock(RedisScript.class), mock(RedisScript.class),
+            mock(FlashSales.class), mock(StringRedisTemplate.class), mock(RedisScript.class), mock(RedisScript.class),
             new WaitingRoomProperties(50, Duration.ofSeconds(6), Duration.ofMinutes(10), false),
             Clock.systemUTC());
 

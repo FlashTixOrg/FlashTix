@@ -76,14 +76,15 @@ public class BookingService {
         }
         requireSalesOpen(catalogEvent);
         // La salle d'attente ne concerne que les ventes flash ; dans le doute, le jeton est exigé
-        if (!Boolean.FALSE.equals(catalogEvent.get("flashSale"))
-                && !waitingRoom.isAdmitted(request.entryToken(), request.eventId())) {
+        boolean flashSale = !Boolean.FALSE.equals(catalogEvent.get("flashSale"));
+        if (flashSale && !waitingRoom.isAdmitted(request.entryToken(), request.eventId())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Jeton d'entrée invalide ou expiré");
         }
 
         AtomicReference<Long> heldBookingId = new AtomicReference<>();
+        BookingResponse created;
         try {
-            return transaction.execute(tx -> {
+            created = transaction.execute(tx -> {
                 LocalDateTime now = LocalDateTime.now();
                 Booking booking = newBooking(client, request, event, now);
 
@@ -108,6 +109,10 @@ public class BookingService {
             }
             throw e;
         }
+        if (flashSale) { // un passage dans la file = une réservation
+            waitingRoom.endTurn(request.eventId());
+        }
+        return created;
     }
 
     @Transactional(readOnly = true)

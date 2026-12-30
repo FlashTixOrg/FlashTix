@@ -1,5 +1,8 @@
 spring:
   application:
     name: waiting-room-service
+  mvc:
+    problemdetails:
+      enabled: true # le message lisible des erreurs est dans "detail", comme dans les autres services
   config:
     import: "optional:configserver:http://localhost:8888"

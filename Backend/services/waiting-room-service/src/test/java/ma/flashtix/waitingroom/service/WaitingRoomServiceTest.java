@@ -1,6 +1,8 @@
 package ma.flashtix.waitingroom.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doThrow;
 
 import java.util.HashSet;
 import java.util.List;
@@ -9,13 +11,17 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.stream.IntStream;
+import ma.flashtix.waitingroom.client.FlashSales;
 import ma.flashtix.waitingroom.web.dto.QueueStatusResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -37,6 +43,9 @@ class WaitingRoomServiceTest {
     @ServiceConnection
     static GenericContainer<?> redis = new GenericContainer<>(DockerImageName.parse("redis:7")).withExposedPorts(6379);
 
+    @MockBean
+    FlashSales flashSales;
+
     @Autowired
     WaitingRoomService waitingRoom;
 
@@ -57,6 +66,15 @@ class WaitingRoomServiceTest {
         assertThat(again.position()).isEqualTo(1);
         assertThat(again.newlyJoined()).isFalse();
         assertThat(waitingRoom.stats(1).waiting()).isEqualTo(2);
+    }
+
+    @Test
+    void refusedSalesHaveNoQueue() {
+        doThrow(new ResponseStatusException(HttpStatus.CONFLICT)).when(flashSales).requireOpen(8);
+
+        assertThatThrownBy(() -> waitingRoom.join(8, "sara")).isInstanceOf(ResponseStatusException.class);
+        assertThat(waitingRoom.status(8, "sara").state()).isEqualTo(QueueState.NOT_IN_QUEUE);
+        assertThat(waitingRoom.stats(8).waiting()).isZero();
     }
 
     @Test

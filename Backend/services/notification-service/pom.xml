@@ -13,6 +13,8 @@
 
     <properties>
         <zxing.version>3.5.3</zxing.version>
+        <!-- 2.0.x : dernière branche compatible Java 17 -->
+        <openpdf.version>2.0.7</openpdf.version>
     </properties>
 
     <dependencies>
@@ -65,6 +67,12 @@
             <groupId>com.google.zxing</groupId>
             <artifactId>javase</artifactId>
             <version>${zxing.version}</version>
+        </dependency>
+        <!-- PDF des billets, joint à l'email de confirmation -->
+        <dependency>
+            <groupId>com.github.librepdf</groupId>
+            <artifactId>openpdf</artifactId>
+            <version>${openpdf.version}</version>
         </dependency>
 
         <!-- Tests -->

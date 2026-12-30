@@ -32,8 +32,10 @@
       </tr>
     </table>
 
-    <p style="margin-top:24px;">Présentez le QR code à l'entrée. Vos billets sont aussi disponibles dans
-      <a th:href="${ticketsUrl}" href="#">Mes billets</a>.</p>
+    <p style="margin-top:24px;">Présentez le QR code à l'entrée.
+      <span th:if="${pdfAttached}">Vos billets sont joints à cet email en PDF, à télécharger ou à imprimer.</span>
+      Vous pouvez aussi les télécharger depuis
+      <a th:href="${ticketsUrl}" href="#">votre réservation</a>.</p>
   </td></tr>
 </table>
 </body>

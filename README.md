@@ -301,7 +301,7 @@ Le client est identifié par le `sub` de son JWT ; il faut le rôle `CLIENT` (sa
 
 | Méthode | Route | Rôle |
 | :--- | :--- | :--- |
-| `POST` | `/api/queue/{eventId}/join` | Rejoindre la file. Idempotent : un second appel garde la position. |
+| `POST` | `/api/queue/{eventId}/join` | Rejoindre la file. Idempotent : un second appel garde la position. `404` si l'événement n'existe pas, `409` si ce n'est pas une vente flash ouverte. |
 | `GET` | `/api/queue/{eventId}/status` | Position + attente estimée, ou `ADMITTED` avec le jeton d'entrée (à appeler toutes les 3 s). |
 | `DELETE` | `/api/queue/{eventId}` | Quitter la file / rendre son jeton. |
 | `GET` | `/api/queue/tokens/{token}/validate?eventId=` | Appelé par **Booking** (Feign, jeton du client propagé) : `{ "valid": true/false, "reason": ... }`. |
@@ -318,7 +318,8 @@ Les opérations sensibles sont des scripts Lua (`src/main/resources/scripts/`) :
 | `wr:token:{jeton}` | HASH (TTL) | `clientId`, `eventId`, `expiresAt` |
 | `wr:events` | SET | événements ayant une file active |
 
-⚠️ La vérification « ventes ouvertes » n'est pas encore faite. Catalog expose maintenant le statut `VENTES_OUVERTES` dans `GET /api/events/{id}`.
+**Ventes flash ouvertes seulement** : avant d'inscrire un client, le service lit `GET /api/events/{id}` chez Catalog (réponse positive gardée 10 s). Si Catalog est en panne, `join` répond `503` ; les clients déjà dans la file gardent leur place.
+**Un passage = une réservation** : dès que la commande est enregistrée, Booking rend le jeton d'entrée (`DELETE /api/queue/{eventId}`). Pour réserver à nouveau, il faut refaire la file.
 
 ---
 
@@ -329,7 +330,7 @@ En développement, les emails arrivent dans **Mailpit** : [http://localhost:8025
 
 | Topic | Email envoyé |
 | :--- | :--- |
-| `payment.succeeded` | Confirmation + un **QR code signé** par billet (image intégrée) |
+| `payment.succeeded` | Confirmation + un **QR code signé** par billet (image intégrée) + **PDF des billets** en pièce jointe |
 | `payment.failed` | Échec du paiement, places libérées, lien pour réserver à nouveau. Avec `refunded: true` : email de remboursement, et le rappel est supprimé. |
 | `hold.expired` | Réservation expirée, places remises en vente |
 
@@ -355,6 +356,7 @@ Les champs **`bookingId`** et **`clientEmail`** sont obligatoires ; sans eux, le
 **Rappel** : à la réception de `payment.succeeded`, Notification garde le rappel dans Redis (`notif:reminders:due`, `notif:reminders:data`) et l'envoie elle-même 24 h avant l'événement (`notification.reminder-before`). Un achat fait moins de 24 h avant n'a pas de rappel. Si l'envoi échoue, nouvel essai 5 minutes plus tard, jusqu'au début de l'événement.
 
 **QR code** : contenu `FTX1.<ticketId>.<bookingId>.<eventId>.<signature HMAC-SHA256>`, signé avec `notification.ticket-secret` (`TicketSigner.verify` pour le contrôle à l'entrée).
+**PDF** : `TicketPdfGenerator` (OpenPDF) crée `flashtix-billets-<bookingId>.pdf`, une page A4 par billet. Si la génération échoue, l'email part quand même, avec les QR codes intégrés.
 **Idempotence** : un même (type, `bookingId`) n'envoie qu'un email, même si le message est relivré.
 Pour lancer le service sans SMTP : `notification.mail-enabled: false` (les emails sont seulement journalisés).
 

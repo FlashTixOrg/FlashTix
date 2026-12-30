@@ -86,7 +86,10 @@ class NotificationFlowTest {
         List<String> parts = new ArrayList<>();
         collectParts(sent.getContent(), parts);
         assertThat(parts).filteredOn(p -> p.startsWith("image/png")).hasSize(2);
-        assertThat(parts).anySatisfy(p -> assertThat(p).contains("A12").contains("cid:qr-0").contains("samedi 20 juin 2026"));
+        assertThat(parts).anySatisfy(p -> assertThat(p).contains("A12").contains("cid:qr-0").contains("samedi 20 juin 2026")
+                .contains("/bookings/101").contains("joints à cet email en PDF"));
+        assertThat(parts).filteredOn(p -> p.startsWith("application/pdf")).singleElement().asString()
+                .contains("flashtix-billets-101.pdf");
     }
 
     @Test

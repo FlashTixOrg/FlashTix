@@ -1,6 +1,7 @@
 package ma.flashtix.booking.client.feign;
 
 import org.springframework.cloud.openfeign.FeignClient;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -14,4 +15,7 @@ interface WaitingRoomClient {
 
     @GetMapping("/api/queue/tokens/{token}/validate")
     TokenValidation validate(@PathVariable("token") String token, @RequestParam("eventId") Long eventId);
+
+    @DeleteMapping("/api/queue/{eventId}")
+    void leave(@PathVariable("eventId") Long eventId);
 }
